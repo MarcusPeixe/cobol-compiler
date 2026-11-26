@@ -13,6 +13,11 @@ fn test_valid_program() {
 }
 
 #[test]
+fn test_semantic_failure() {
+    test_semantic_golden("semantic_test_failure.cob");
+}
+
+#[test]
 fn test_duplicate_identifier() {
     test_semantic_golden("semantic_test_duplicate_identifier.cob");
 }

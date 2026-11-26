@@ -52,6 +52,11 @@ fn test_unsupported_syntax_recovery() {
 }
 
 #[test]
+fn test_parser_failure() {
+    test_parser_golden_with_errors("parser_test_failure.cob");
+}
+
+#[test]
 fn test_perform_forms() {
     test_parser_golden("parser_test_perform_forms.cob");
 }

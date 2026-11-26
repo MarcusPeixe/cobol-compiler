@@ -1,0 +1,17 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: PARSER-FAILURE
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-VALUE
+        PIC: 9
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] STOP RUN
+
+DIAGNOSTICS:
+ERROR cobol::parser::unsupported_syntax test.cob:008:012 unsupported or unparsed procedure statement: IDENTIFIER ALTER

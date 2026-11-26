@@ -19,3 +19,15 @@ cobc -x -o bin/prog001_nomeprog -std=default prog001_nomeprog.cob && ./bin/prog0
 | prog005_strings.cob	    | Manipulação de Strings                                | Leitura e Manipulação de Strings|
 | prog006_files.cob	      | Manipulação de Arquivos                               | Manipulação de Arquivos|
 | prog007_loja.cob        | Exemplo prático de programa de Cadastro de Produtos   | Leitura e Manipulação de Strings, Manipulação de Arquivos|
+
+## Programas de teste do compilador
+
+Os seguintes programas exercitam falhas esperadas em cada etapa e têm snapshots
+em `tests/`:
+
+| Programa | Etapa exercitada |
+| --- | --- |
+| `lexer_test_failure.cob` | Lexing: caractere ilegal |
+| `parser_test_failure.cob` | Parsing: sintaxe não suportada |
+| `semantic_test_failure.cob` | Análise semântica: identificador indefinido |
+| `codegen_test_failure.cob` | Geração de código: comando `CALL` não suportado |

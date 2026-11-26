@@ -1,0 +1,24 @@
+---
+source: tests/lexer_golden_tests.rs
+expression: actual
+---
+cobol-examples/lexer_test_failure.cob:001:008  KEYWORD IDENTIFICATION
+cobol-examples/lexer_test_failure.cob:001:023  KEYWORD DIVISION
+cobol-examples/lexer_test_failure.cob:001:031  '.'
+cobol-examples/lexer_test_failure.cob:002:008  IDENTIFIER PROGRAM-ID
+cobol-examples/lexer_test_failure.cob:002:018  '.'
+cobol-examples/lexer_test_failure.cob:002:020  IDENTIFIER LEXER-FAILURE
+cobol-examples/lexer_test_failure.cob:002:033  '.'
+cobol-examples/lexer_test_failure.cob:003:008  KEYWORD PROCEDURE
+cobol-examples/lexer_test_failure.cob:003:018  KEYWORD DIVISION
+cobol-examples/lexer_test_failure.cob:003:026  '.'
+cobol-examples/lexer_test_failure.cob:004:008  IDENTIFIER MAIN
+cobol-examples/lexer_test_failure.cob:004:012  '.'
+cobol-examples/lexer_test_failure.cob:005:012  KEYWORD DISPLAY
+cobol-examples/lexer_test_failure.cob:005:021  '.'
+cobol-examples/lexer_test_failure.cob:006:012  KEYWORD STOP
+cobol-examples/lexer_test_failure.cob:006:017  KEYWORD RUN
+cobol-examples/lexer_test_failure.cob:006:020  '.'
+
+DIAGNOSTICS:
+ERROR cobol::lexer::illegal_character cobol-examples/lexer_test_failure.cob:005:020 illegal character '@'

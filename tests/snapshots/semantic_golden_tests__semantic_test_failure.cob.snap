@@ -1,0 +1,28 @@
+---
+source: tests/semantic_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: SEMANTIC-FAILURE
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-VALUE
+        PIC: 9
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] MOVE
+            from: 1
+            to: WS-MISSING
+      [1] STOP RUN
+
+SYMBOL TABLE:
+  MAIN: Paragraph
+  WS-VALUE: DataItem (Numeric, level 1)
+
+STORAGE LAYOUT:
+WORKING-STORAGE (1 bytes)
+  WS-VALUE @0 size=1
+
+DIAGNOSTICS:
+ERROR cobol::semantic::undefined_identifier test.cob:008:022 Identifier 'WS-MISSING' is not defined

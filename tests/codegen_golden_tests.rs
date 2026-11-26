@@ -15,6 +15,52 @@ fn test_control_flow() {
 }
 
 #[test]
+fn test_codegen_failure_golden() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let relative_path = "cobol-examples/codegen_test_failure.cob";
+    let source = std::fs::read_to_string(root.join(relative_path)).expect("cannot read source");
+    let mut source_map = SourceMap::default();
+    let file_id = source_map.add_file(relative_path, source);
+    let loader = FsLoader {
+        search_dirs: vec![root.join("cobol-examples")],
+    };
+    let (logical_text, mut diagnostics) =
+        preprocess(&mut source_map, file_id, ReaderOptions::default(), &loader);
+    let (tokens, lexer_diagnostics) = lex(&logical_text);
+    diagnostics.extend(lexer_diagnostics);
+    let (program, parser_diagnostics) = parse(tokens);
+    diagnostics.extend(parser_diagnostics);
+    let (analyzed, semantic_diagnostics) = analyze(&program);
+    diagnostics.extend(semantic_diagnostics);
+    assert!(
+        !diagnostics.iter().any(|d| d.is_error()),
+        "fixture must reach code generation without earlier errors: {diagnostics:?}"
+    );
+
+    let (_, diagnostics) = generate(&analyzed);
+    assert!(
+        diagnostics.iter().any(|d| d.is_error()),
+        "code generation unexpectedly succeeded"
+    );
+    let mut snapshot = String::new();
+    for diagnostic in &diagnostics {
+        let location = diagnostic.span.map_or_else(
+            || "<unknown>".to_string(),
+            |span| {
+                let file = &source_map.file(span.file).name;
+                let (line, column) = source_map.line_col(span.file, span.start);
+                format!("{file}:{line:03}:{column:03}")
+            },
+        );
+        snapshot.push_str(&format!(
+            "ERROR {} {location} {}\n",
+            diagnostic.code, diagnostic.message
+        ));
+    }
+    insta::assert_snapshot!("codegen_test_failure", snapshot);
+}
+
+#[test]
 fn test_prog001_divisoes() {
     test_codegen_golden("prog001_divisoes.cob");
 }

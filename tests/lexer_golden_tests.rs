@@ -41,17 +41,36 @@ fn test_prog007_loja() {
     test_lexer_golden("prog007_loja.cob");
 }
 
+#[test]
+fn test_lexer_failure() {
+    test_lexer_golden_with_errors("lexer_test_failure.cob");
+}
+
 fn test_lexer_golden(file_name: &str) {
+    test_lexer_golden_with_error_snapshot(file_name, false);
+}
+
+fn test_lexer_golden_with_errors(file_name: &str) {
+    test_lexer_golden_with_error_snapshot(file_name, true);
+}
+
+fn test_lexer_golden_with_error_snapshot(file_name: &str, allow_errors: bool) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let relative_path = Path::new("cobol-examples").join(file_name);
     let source_path = root.join(&relative_path);
 
-    let actual = lex_example(&root, &relative_path, &source_path).expect("lexing should succeed");
+    let actual = lex_example(&root, &relative_path, &source_path, allow_errors)
+        .expect("lexing should not have unexpected errors");
 
     insta::assert_snapshot!(file_name, actual);
 }
 
-fn lex_example(root: &Path, relative_path: &Path, source_path: &Path) -> Result<String, String> {
+fn lex_example(
+    root: &Path,
+    relative_path: &Path,
+    source_path: &Path,
+    allow_errors: bool,
+) -> Result<String, String> {
     let source = std::fs::read_to_string(source_path)
         .map_err(|error| format!("cannot read source: {error}"))?;
     let mut source_map = SourceMap::default();
@@ -70,7 +89,7 @@ fn lex_example(root: &Path, relative_path: &Path, source_path: &Path) -> Result<
     diagnostics.extend(lexer_diagnostics);
 
     let errors: Vec<&Diagnostic> = diagnostics.iter().filter(|d| d.is_error()).collect();
-    if !errors.is_empty() {
+    if !allow_errors && !errors.is_empty() {
         return Err(format!(
             "lexing failed: {}",
             errors
@@ -93,7 +112,7 @@ fn lex_example(root: &Path, relative_path: &Path, source_path: &Path) -> Result<
     output.push_str("\nDIAGNOSTICS:\n");
     for diagnostic in diagnostics
         .iter()
-        .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+        .filter(|diagnostic| allow_errors || diagnostic.severity == Severity::Warning)
     {
         output.push_str(&format_diagnostic(diagnostic, &source_map));
         output.push('\n');

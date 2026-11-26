@@ -1,0 +1,6 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LEXER-FAILURE.
+       PROCEDURE DIVISION.
+       MAIN.
+           DISPLAY @.
+           STOP RUN.

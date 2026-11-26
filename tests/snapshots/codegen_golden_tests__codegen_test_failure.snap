@@ -1,0 +1,5 @@
+---
+source: tests/codegen_golden_tests.rs
+expression: snapshot
+---
+ERROR cobol::codegen::unsupported cobol-examples/codegen_test_failure.cob:008:012 CALL is not supported by the code generator
