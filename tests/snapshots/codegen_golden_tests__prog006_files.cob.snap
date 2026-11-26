@@ -71,7 +71,7 @@ para_0_MAIN_PROCEDURE:
     la $a0, lit_3
     li $a1, 9
     lw $t0, file_fd_0
-    bgez $t0, open_already_open_7
+    bgez $t0, open_already_open_8
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
@@ -108,21 +108,54 @@ filename_terminate_4:
     bltz $v0, open_failed_5
     li $t0, 2
     sw $t0, file_mode_0
-    j open_done_6
+    j open_done_7
 open_failed_5:
+    li $t0, 3
+fd_release_9:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_11
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_10
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_10:
+    addiu $t0, $t0, 1
+    j fd_release_9
+fd_release_end_11:
     la $a0, lit_4
     li $v0, 4
     syscall
     li $v0, 10
     syscall
-    j open_done_6
-open_already_open_7:
+    j open_done_7
+open_not_found_6:
+    li $t0, 3
+fd_release_12:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_14
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_13
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_13:
+    addiu $t0, $t0, 1
+    j fd_release_12
+fd_release_end_14:
     la $a0, lit_4
     li $v0, 4
     syscall
     li $v0, 10
     syscall
-open_done_6:
+    j open_done_7
+open_already_open_8:
+    la $a0, lit_4
+    li $v0, 4
+    syscall
+    li $v0, 10
+    syscall
+open_done_7:
     li $v0, 1
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -132,8 +165,8 @@ open_done_6:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_8:
-until_top_9:
+skip_15:
+until_top_16:
     la $a0, ws+66
     li $a1, 1
     jal rt_num_load
@@ -142,35 +175,35 @@ until_top_9:
     li $v0, 3
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bgt $t0, $v0, until_end_10
+    bgt $t0, $v0, until_end_17
     lw $t0, perf_sp
     la $t1, perf_stack
     addu $t1, $t1, $t0
     li $t2, 2
     sw $t2, 0($t1)
-    la $t2, ret_11
+    la $t2, ret_18
     sw $t2, 4($t1)
     addiu $t0, $t0, 8
     sw $t0, perf_sp
     j para_1_00001_WRITE_TO_FILE
-ret_11:
-    j until_top_9
-until_end_10:
+ret_18:
+    j until_top_16
+until_end_17:
     lw $a0, file_fd_0
-    bltz $a0, close_failed_12
+    bltz $a0, close_failed_19
     li $v0, 16
     syscall
     li $t0, -1
     sw $t0, file_fd_0
     sw $zero, file_mode_0
-    j close_done_13
-close_failed_12:
+    j close_done_20
+close_failed_19:
     la $a0, lit_4
     li $v0, 4
     syscall
     li $v0, 10
     syscall
-close_done_13:
+close_done_20:
     li $v0, 10
     syscall
 para_1_00001_WRITE_TO_FILE:
@@ -226,7 +259,7 @@ para_1_00001_WRITE_TO_FILE:
     li $a1, 5
     li $a2, 0
     jal rt_num_store
-skip_14:
+skip_21:
     la $a0, ws+66
     li $a1, 1
     jal rt_num_load
@@ -330,7 +363,7 @@ skip_14:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_16
+    bne $t0, $t1, write_bad_mode_23
     la $a0, file_buf_0
     li $a1, 31
     move $a1, $a0
@@ -339,22 +372,22 @@ skip_14:
     li $v0, 15
     syscall
     li $t0, 31
-    bne $v0, $t0, write_failed_15
-    j write_done_17
-write_failed_15:
+    bne $v0, $t0, write_failed_22
+    j write_done_24
+write_failed_22:
     la $a0, lit_4
     li $v0, 4
     syscall
     li $v0, 10
     syscall
-    j write_done_17
-write_bad_mode_16:
+    j write_done_24
+write_bad_mode_23:
     la $a0, lit_4
     li $v0, 4
     syscall
     li $v0, 10
     syscall
-write_done_17:
+write_done_24:
     sw $zero, size_err
     la $a0, ws+66
     li $a1, 1
@@ -373,21 +406,21 @@ write_done_17:
     li $a1, 1
     li $a2, 0
     lw $t0, size_err
-    bnez $t0, skip_18
+    bnez $t0, skip_25
     jal rt_num_store
-skip_18:
+skip_25:
     lw $t0, perf_sp
-    beqz $t0, pend_19
+    beqz $t0, pend_26
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 2
-    bne $t2, $t3, pend_19
+    bne $t2, $t3, pend_26
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_19:
+pend_26:
     li $v0, 10
     syscall
 
@@ -464,6 +497,79 @@ rt_wide_increment_zero_loop:
     addiu $t0, $t0, 1
     j rt_wide_increment_zero_loop
 rt_wide_increment_return:
+    jr $ra
+
+# Parse a text value into tmp_buf. Returns its digit length and decimal scale.
+rt_wide_parse:
+    addiu $sp, $sp, -36
+    sw $s0, 0($sp)
+    sw $s1, 4($sp)
+    sw $s2, 8($sp)
+    sw $s3, 12($sp)
+    sw $s4, 16($sp)
+    sw $s5, 20($sp)
+    sw $s6, 24($sp)
+    sw $s7, 28($sp)
+    sw $ra, 32($sp)
+    move $s0, $a0
+    move $s1, $a1
+    move $s2, $a2
+    move $s3, $zero
+    move $s4, $zero
+    move $s5, $zero
+    move $s6, $zero
+rt_wide_parse_loop:
+    beqz $s1, rt_wide_parse_end
+    lbu $t0, 0($s0)
+    addiu $s0, $s0, 1
+    addiu $s1, $s1, -1
+    li $t1, 45
+    bne $t0, $t1, rt_wide_parse_plus
+    li $s3, 1
+    j rt_wide_parse_loop
+rt_wide_parse_plus:
+    li $t1, 43
+    beq $t0, $t1, rt_wide_parse_loop
+    li $t1, 46
+    bne $t0, $t1, rt_wide_parse_digit
+    li $s4, 1
+    j rt_wide_parse_loop
+rt_wide_parse_digit:
+    addiu $t1, $t0, -48
+    sltiu $t1, $t1, 10
+    beqz $t1, rt_wide_parse_loop
+    sb $t0, 0($s2)
+    addiu $s2, $s2, 1
+    addiu $s6, $s6, 1
+    beqz $s4, rt_wide_parse_loop
+    addiu $s5, $s5, 1
+    j rt_wide_parse_loop
+rt_wide_parse_end:
+    bnez $s6, rt_wide_parse_sign
+    li $t0, 48
+    sb $t0, 0($s2)
+    addiu $s6, $s6, 1
+    move $s2, $a2
+    addiu $s2, $s2, 1
+rt_wide_parse_sign:
+    beqz $s3, rt_wide_parse_return
+    lbu $t0, -1($s2)
+    addiu $t0, $t0, 0x40
+    sb $t0, -1($s2)
+rt_wide_parse_return:
+    move $a0, $a2
+    move $a1, $s6
+    move $v0, $s5
+    lw $s0, 0($sp)
+    lw $s1, 4($sp)
+    lw $s2, 8($sp)
+    lw $s3, 12($sp)
+    lw $s4, 16($sp)
+    lw $s5, 20($sp)
+    lw $s6, 24($sp)
+    lw $s7, 28($sp)
+    lw $ra, 32($sp)
+    addiu $sp, $sp, 36
     jr $ra
 
 # Read a numeric line and align its DISPLAY digits into the target.

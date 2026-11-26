@@ -1,7 +1,10 @@
 use crate::parser::{
-    BinaryOperator, Condition, DataDivision, DataItem, DisplayItem, DisplayStatement, Expression,
-    GoToStatement, IdentificationDivision, IfStatement, MoveStatement, Paragraph,
-    ProcedureDivision, Program, Statement, WorkingStorageSection,
+    AlternateKey, BinaryOperator, Condition, ConditionName, ConditionValue, DataDivision, DataItem,
+    DisplayItem, DisplayStatement, EnvironmentDivision, EvaluateChoice, EvaluateStatement,
+    EvaluateWhen, Expression, FileControl, FileDescription, FileSection, GoToStatement,
+    IdentificationDivision, IfStatement, InputOutputSection, InspectStatement, IoHandlers, Literal,
+    MoveStatement, Paragraph, ProcedureDivision, Program, ReadStatement, Statement,
+    WorkingStorageSection,
 };
 use crate::source::{FileId, Span};
 
@@ -39,6 +42,7 @@ fn program(items: Vec<DataItem>, statements: Vec<Statement>) -> Program {
                 name: "MAIN".to_string(),
                 statements,
             }],
+            sections: Vec::new(),
         }),
     }
 }
@@ -52,6 +56,8 @@ fn data_item(name: &str, picture: &str) -> DataItem {
         value: None,
         occurs: None,
         indexed_by: Vec::new(),
+        redefines: None,
+        condition_names: Vec::new(),
         children: Vec::new(),
     }
 }
@@ -247,6 +253,199 @@ fn validates_conditions_and_nested_statements() {
         diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code == "cobol::semantic::undefined_identifier")
+    );
+}
+
+#[test]
+fn validates_condition_name_conditions() {
+    let mut table = data_item("FLAG", "X");
+    table.occurs = Some("3".to_string());
+    table.condition_names = vec![ConditionName {
+        span: span(),
+        name: "FLAG-SET".to_string(),
+        values: vec![ConditionValue {
+            first: Literal::String("Y".to_string(), span()),
+            through: None,
+        }],
+    }];
+    let condition = |name: &str, indices: Vec<Expression>| {
+        Statement::If(IfStatement {
+            span: span(),
+            condition: Condition::ConditionName {
+                name: name.to_string(),
+                indices,
+                span: span(),
+            },
+            then_statements: Vec::new(),
+            else_statements: None,
+        })
+    };
+    let one = || vec![Expression::NumericLiteral("1".to_string(), span())];
+    let input = program(
+        vec![table, data_item("PLAIN", "X")],
+        vec![
+            condition("FLAG-SET", one()),
+            condition("FLAG-SET", Vec::new()),
+            condition("PLAIN", Vec::new()),
+        ],
+    );
+    let (_, diagnostics) = analyze(&input);
+    let codes: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect();
+
+    assert_eq!(
+        codes,
+        [
+            "cobol::semantic::subscript_count",
+            "cobol::semantic::not_a_condition_name"
+        ]
+    );
+}
+
+#[test]
+fn validates_evaluate_also_choices() {
+    let input = program(
+        vec![data_item("TEXT-VALUE", "A(10)"), data_item("COUNT", "9(5)")],
+        vec![Statement::Evaluate(EvaluateStatement {
+            span: span(),
+            subject: Expression::Identifier("COUNT".to_string(), span()),
+            also_subjects: vec![Expression::Identifier("TEXT-VALUE".to_string(), span())],
+            whens: vec![EvaluateWhen {
+                span: span(),
+                choices: vec![EvaluateChoice::Any],
+                also_choices: vec![vec![EvaluateChoice::Value(Expression::NumericLiteral(
+                    "1".to_string(),
+                    span(),
+                ))]],
+                other: false,
+                statements: Vec::new(),
+            }],
+        })],
+    );
+    let (_, diagnostics) = analyze(&input);
+
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "cobol::semantic::type_mismatch")
+    );
+}
+
+#[test]
+fn reports_out_of_range_table_subscripts() {
+    let mut table = data_item("TABLE", "9(2)");
+    table.occurs = Some("3".to_string());
+    let input = program(
+        vec![table],
+        vec![Statement::Display(DisplayStatement {
+            span: span(),
+            no_advancing: false,
+            items: vec![
+                DisplayItem::Expression(Expression::Subscript {
+                    name: "TABLE".to_string(),
+                    indices: vec![Expression::NumericLiteral("4".to_string(), span())],
+                    span: span(),
+                }),
+                DisplayItem::Expression(Expression::Subscript {
+                    name: "TABLE".to_string(),
+                    indices: vec![Expression::NumericLiteral("1.5".to_string(), span())],
+                    span: span(),
+                }),
+            ],
+        })],
+    );
+    let (_, diagnostics) = analyze(&input);
+
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "cobol::semantic::subscript_out_of_bounds" })
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "cobol::semantic::invalid_subscript_value" })
+    );
+}
+
+#[test]
+fn validates_inspect_target_type() {
+    let input = program(
+        vec![data_item("COUNT", "9(3)")],
+        vec![Statement::Inspect(InspectStatement {
+            span: span(),
+            target: Expression::Identifier("COUNT".to_string(), span()),
+            tallying: Vec::new(),
+            replacing: Vec::new(),
+            converting: None,
+        })],
+    );
+    let (_, diagnostics) = analyze(&input);
+
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "cobol::semantic::invalid_operand_type" })
+    );
+}
+
+#[test]
+fn validates_read_key_and_into_compatibility() {
+    let mut input = program(
+        vec![data_item("COUNT", "9(3)")],
+        vec![Statement::Read(ReadStatement {
+            span: span(),
+            file: ("INPUT-FILE".to_string(), span()),
+            into: Some(Expression::Identifier("COUNT".to_string(), span())),
+            key: Some(Expression::Identifier("BAD-KEY".to_string(), span())),
+            handlers: IoHandlers::default(),
+        })],
+    );
+    let mut record = data_item("INPUT-RECORD", "X(4)");
+    record.level = 1;
+    input.data_division.as_mut().unwrap().file_section = Some(FileSection {
+        span: span(),
+        file_descriptions: vec![FileDescription {
+            span: span(),
+            file_name: "INPUT-FILE".to_string(),
+            clauses: Vec::new(),
+            records: vec![record],
+        }],
+    });
+    input.environment_division = Some(EnvironmentDivision {
+        span: span(),
+        configuration_section: None,
+        input_output_section: Some(InputOutputSection {
+            span: span(),
+            file_controls: vec![FileControl {
+                span: span(),
+                file_name: "INPUT-FILE".to_string(),
+                assign_to: None,
+                organization: None,
+                access_mode: None,
+                record_key: Some(Expression::Identifier("INPUT-KEY".to_string(), span())),
+                relative_key: None,
+                alternate_keys: vec![AlternateKey {
+                    expression: Expression::Identifier("ALT-KEY".to_string(), span()),
+                    duplicates: false,
+                }],
+                file_status: None,
+            }],
+        }),
+    });
+    let (_, diagnostics) = analyze(&input);
+
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "cobol::semantic::invalid_file_key" })
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "cobol::semantic::move_incompatible" })
     );
 }
 

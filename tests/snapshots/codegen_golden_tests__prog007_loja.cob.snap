@@ -40,21 +40,21 @@ lit_1:
 lit_2:
     .asciiz "PROG10-001.KEY"
 lit_3:
-    .asciiz "-- ERRO AO GRAVAR ARQUIVO DE CHAVES -->"
-lit_4:
     .asciiz "BYE"
-lit_5:
+lit_4:
     .asciiz "-- PROG10-001.KEY FOUND"
-lit_6:
+lit_5:
     .asciiz "-- PROG10-001.KEY NOT FOUND - CREATING NEW"
-lit_7:
+lit_6:
     .asciiz "0000000000"
-lit_8:
+lit_7:
     .asciiz "-- ERRO AO CRIAR ARQUIVO DE CHAVES -->"
-lit_9:
+lit_8:
     .asciiz "-- ERRO AO ABRIR ARQUIVO DE CHAVES -->"
-lit_10:
+lit_9:
     .asciiz "-- PROG10-001.DAT NOT FOUND - CREATING NEW"
+lit_10:
+    .asciiz "-- ERRO AO REABRIR ARQUIVO DE DADOS -->"
 lit_11:
     .asciiz "-- ERRO AO CRIAR ARQUIVO DE DADOS -->"
 lit_12:
@@ -182,17 +182,8 @@ until_top_4:
 ret_6:
     j until_top_4
 until_end_5:
-    la $a0, ws+16
-    li $a1, 2
-    jal rt_num_load
-    addiu $sp, $sp, -4
-    sw $v0, 0($sp)
-    li $v0, 0
-    lw $t0, 0($sp)
-    addiu $sp, $sp, 4
-    bne $t0, $v0, else_7
     lw $a0, file_fd_1
-    bltz $a0, close_failed_8
+    bltz $a0, close_failed_7
     li $v0, 16
     syscall
     li $t0, -1
@@ -207,9 +198,9 @@ until_end_5:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_10:
-    j close_done_9
-close_failed_8:
+skip_9:
+    j close_done_8
+close_failed_7:
     li $v0, 42
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -219,8 +210,8 @@ close_failed_8:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_11:
-close_done_9:
+skip_10:
+close_done_8:
     la $a0, lit_2
     li $a1, 14
     lw $t0, file_fd_1
@@ -229,28 +220,28 @@ close_done_9:
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-filename_copy_12:
-    beqz $t2, filename_end_13
+filename_copy_11:
+    beqz $t2, filename_end_12
     lbu $t4, 0($t1)
-    beqz $t4, filename_end_13
+    beqz $t4, filename_end_12
     li $t5, 255
-    bge $t3, $t5, open_failed_16
+    bge $t3, $t5, open_failed_15
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j filename_copy_12
-filename_end_13:
-filename_trim_14:
-    beqz $t3, filename_terminate_15
+    j filename_copy_11
+filename_end_12:
+filename_trim_13:
+    beqz $t3, filename_terminate_14
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, filename_terminate_15
+    bne $t4, $t5, filename_terminate_14
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j filename_trim_14
-filename_terminate_15:
+    j filename_trim_13
+filename_terminate_14:
     sb $zero, 0($t0)
     la $a0, tmp_buf
     li $a1, 1
@@ -258,7 +249,7 @@ filename_terminate_15:
     li $v0, 13
     syscall
     sw $v0, file_fd_1
-    bltz $v0, open_failed_16
+    bltz $v0, open_failed_15
     li $t0, 2
     sw $t0, file_mode_1
     li $v0, 0
@@ -272,7 +263,22 @@ filename_terminate_15:
     jal rt_num_store
 skip_19:
     j open_done_17
-open_failed_16:
+open_failed_15:
+    li $t0, 3
+fd_release_20:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_22
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_21
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_21
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_21:
+    addiu $t0, $t0, 1
+    j fd_release_20
+fd_release_end_22:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -282,7 +288,34 @@ open_failed_16:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_20:
+skip_23:
+    j open_done_17
+open_not_found_16:
+    li $t0, 3
+fd_release_24:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_26
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_25
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_25
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_25:
+    addiu $t0, $t0, 1
+    j fd_release_24
+fd_release_end_26:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+16
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_27:
     j open_done_17
 open_already_open_18:
     li $v0, 41
@@ -294,17 +327,8 @@ open_already_open_18:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_21:
+skip_28:
 open_done_17:
-    la $a0, ws+16
-    li $a1, 2
-    jal rt_num_load
-    addiu $sp, $sp, -4
-    sw $v0, 0($sp)
-    li $v0, 0
-    lw $t0, 0($sp)
-    addiu $sp, $sp, 4
-    bne $t0, $v0, else_22
     la $a0, ws+83
     addiu $sp, $sp, -4
     sw $a0, 0($sp)
@@ -325,7 +349,7 @@ open_done_17:
     addiu $sp, $sp, 12
     lw $t0, file_mode_1
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_24
+    bne $t0, $t1, write_bad_mode_30
     la $a0, file_buf_1
     li $a1, 10
     move $a1, $a0
@@ -334,7 +358,7 @@ open_done_17:
     li $v0, 15
     syscall
     li $t0, 10
-    bne $v0, $t0, write_failed_23
+    bne $v0, $t0, write_failed_29
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -344,9 +368,9 @@ open_done_17:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_26:
-    j write_done_25
-write_failed_23:
+skip_32:
+    j write_done_31
+write_failed_29:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -356,9 +380,9 @@ write_failed_23:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_27:
-    j write_done_25
-write_bad_mode_24:
+skip_33:
+    j write_done_31
+write_bad_mode_30:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -368,10 +392,10 @@ write_bad_mode_24:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_28:
-write_done_25:
+skip_34:
+write_done_31:
     lw $a0, file_fd_1
-    bltz $a0, close_failed_29
+    bltz $a0, close_failed_35
     li $v0, 16
     syscall
     li $t0, -1
@@ -386,9 +410,9 @@ write_done_25:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_31:
-    j close_done_30
-close_failed_29:
+skip_37:
+    j close_done_36
+close_failed_35:
     li $v0, 42
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -398,25 +422,10 @@ close_failed_29:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_32:
-close_done_30:
-    j endif_33
-else_22:
-    la $a0, lit_3
-    li $v0, 4
-    syscall
-    la $a0, ws+16
-    li $a1, 2
-    li $a2, 0
-    li $a3, 0
-    jal rt_print_num
-    li $a0, 10
-    li $v0, 11
-    syscall
-endif_33:
-else_7:
+skip_38:
+close_done_36:
     lw $a0, file_fd_0
-    bltz $a0, close_failed_34
+    bltz $a0, close_failed_39
     li $v0, 16
     syscall
     li $t0, -1
@@ -431,9 +440,9 @@ else_7:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_36:
-    j close_done_35
-close_failed_34:
+skip_41:
+    j close_done_40
+close_failed_39:
     li $v0, 42
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -443,9 +452,9 @@ close_failed_34:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_37:
-close_done_35:
-    la $a0, lit_4
+skip_42:
+close_done_40:
+    la $a0, lit_3
     li $v0, 4
     syscall
     li $a0, 10
@@ -463,37 +472,37 @@ para_1_00000_OPEN_FILE_PRODUTOS_KEY:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_38:
+skip_43:
     la $a0, lit_2
     li $a1, 14
     lw $t0, file_fd_1
-    bgez $t0, open_already_open_45
+    bgez $t0, open_already_open_51
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-filename_copy_39:
-    beqz $t2, filename_end_40
+filename_copy_44:
+    beqz $t2, filename_end_45
     lbu $t4, 0($t1)
-    beqz $t4, filename_end_40
+    beqz $t4, filename_end_45
     li $t5, 255
-    bge $t3, $t5, open_failed_43
+    bge $t3, $t5, open_failed_48
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j filename_copy_39
-filename_end_40:
-filename_trim_41:
-    beqz $t3, filename_terminate_42
+    j filename_copy_44
+filename_end_45:
+filename_trim_46:
+    beqz $t3, filename_terminate_47
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, filename_terminate_42
+    bne $t4, $t5, filename_terminate_47
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j filename_trim_41
-filename_terminate_42:
+    j filename_trim_46
+filename_terminate_47:
     sb $zero, 0($t0)
     la $a0, tmp_buf
     li $a1, 0
@@ -501,7 +510,7 @@ filename_terminate_42:
     li $v0, 13
     syscall
     sw $v0, file_fd_1
-    bltz $v0, open_failed_43
+    bltz $v0, open_not_found_49
     li $t0, 1
     sw $t0, file_mode_1
     li $v0, 0
@@ -513,9 +522,24 @@ filename_terminate_42:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_46:
-    j open_done_44
-open_failed_43:
+skip_52:
+    j open_done_50
+open_failed_48:
+    li $t0, 3
+fd_release_53:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_55
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_54
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_54
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_54:
+    addiu $t0, $t0, 1
+    j fd_release_53
+fd_release_end_55:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -525,9 +549,36 @@ open_failed_43:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_47:
-    j open_done_44
-open_already_open_45:
+skip_56:
+    j open_done_50
+open_not_found_49:
+    li $t0, 3
+fd_release_57:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_59
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_58
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_58
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_58:
+    addiu $t0, $t0, 1
+    j fd_release_57
+fd_release_end_59:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+16
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_60:
+    j open_done_50
+open_already_open_51:
     li $v0, 41
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -537,8 +588,8 @@ open_already_open_45:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_48:
-open_done_44:
+skip_61:
+open_done_50:
     la $a0, ws+16
     li $a1, 2
     jal rt_num_load
@@ -547,8 +598,8 @@ open_done_44:
     li $v0, 0
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_49
-    la $a0, lit_5
+    bne $t0, $v0, else_62
+    la $a0, lit_4
     li $v0, 4
     syscall
     li $a0, 10
@@ -556,16 +607,16 @@ open_done_44:
     syscall
     lw $t0, file_mode_1
     li $t1, 1
-    bne $t0, $t1, read_bad_mode_53
+    bne $t0, $t1, read_bad_mode_66
     lw $a0, file_fd_1
     la $a1, file_buf_1
     li $a2, 10
     li $v0, 14
     syscall
-    bltz $v0, read_failed_51
-    beqz $v0, read_at_end_50
+    bltz $v0, read_failed_64
+    beqz $v0, read_at_end_63
     li $t0, 10
-    bne $v0, $t0, read_partial_52
+    bne $v0, $t0, read_partial_65
     la $a0, file_buf_1
     addiu $sp, $sp, -4
     sw $a0, 0($sp)
@@ -593,9 +644,9 @@ open_done_44:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_55:
-    j read_done_54
-read_at_end_50:
+skip_68:
+    j read_done_67
+read_at_end_63:
     li $v0, 10
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -605,9 +656,9 @@ read_at_end_50:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_56:
-    j read_done_54
-read_failed_51:
+skip_69:
+    j read_done_67
+read_failed_64:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -617,9 +668,9 @@ read_failed_51:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_57:
-    j read_done_54
-read_partial_52:
+skip_70:
+    j read_done_67
+read_partial_65:
     li $v0, 4
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -629,9 +680,9 @@ read_partial_52:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_58:
-    j read_done_54
-read_bad_mode_53:
+skip_71:
+    j read_done_67
+read_bad_mode_66:
     li $v0, 47
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -641,10 +692,10 @@ read_bad_mode_53:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_59:
-read_done_54:
-    j endif_60
-else_49:
+skip_72:
+read_done_67:
+    j endif_73
+else_62:
     la $a0, ws+16
     li $a1, 2
     jal rt_num_load
@@ -653,8 +704,8 @@ else_49:
     li $v0, 35
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_61
-    la $a0, lit_6
+    bne $t0, $v0, else_74
+    la $a0, lit_5
     li $v0, 4
     syscall
     li $a0, 10
@@ -663,33 +714,33 @@ else_49:
     la $a0, lit_2
     li $a1, 14
     lw $t0, file_fd_1
-    bgez $t0, open_already_open_68
+    bgez $t0, open_already_open_82
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-filename_copy_62:
-    beqz $t2, filename_end_63
+filename_copy_75:
+    beqz $t2, filename_end_76
     lbu $t4, 0($t1)
-    beqz $t4, filename_end_63
+    beqz $t4, filename_end_76
     li $t5, 255
-    bge $t3, $t5, open_failed_66
+    bge $t3, $t5, open_failed_79
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j filename_copy_62
-filename_end_63:
-filename_trim_64:
-    beqz $t3, filename_terminate_65
+    j filename_copy_75
+filename_end_76:
+filename_trim_77:
+    beqz $t3, filename_terminate_78
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, filename_terminate_65
+    bne $t4, $t5, filename_terminate_78
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j filename_trim_64
-filename_terminate_65:
+    j filename_trim_77
+filename_terminate_78:
     sb $zero, 0($t0)
     la $a0, tmp_buf
     li $a1, 1
@@ -697,7 +748,7 @@ filename_terminate_65:
     li $v0, 13
     syscall
     sw $v0, file_fd_1
-    bltz $v0, open_failed_66
+    bltz $v0, open_failed_79
     li $t0, 2
     sw $t0, file_mode_1
     li $v0, 0
@@ -709,9 +760,24 @@ filename_terminate_65:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_69:
-    j open_done_67
-open_failed_66:
+skip_83:
+    j open_done_81
+open_failed_79:
+    li $t0, 3
+fd_release_84:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_86
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_85
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_85
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_85:
+    addiu $t0, $t0, 1
+    j fd_release_84
+fd_release_end_86:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -721,9 +787,36 @@ open_failed_66:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_70:
-    j open_done_67
-open_already_open_68:
+skip_87:
+    j open_done_81
+open_not_found_80:
+    li $t0, 3
+fd_release_88:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_90
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_89
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_89
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_89:
+    addiu $t0, $t0, 1
+    j fd_release_88
+fd_release_end_90:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+16
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_91:
+    j open_done_81
+open_already_open_82:
     li $v0, 41
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -733,8 +826,8 @@ open_already_open_68:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_71:
-open_done_67:
+skip_92:
+open_done_81:
     la $a0, ws+16
     li $a1, 2
     jal rt_num_load
@@ -743,15 +836,39 @@ open_done_67:
     li $v0, 0
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_72
+    bne $t0, $v0, else_93
     la $a0, ws+83
     move $a2, $a0
     li $a3, 10
-    la $a0, lit_7
+    la $a0, lit_6
     li $a1, 10
     jal rt_copy_pad
-    j endif_73
-else_72:
+    j endif_94
+else_93:
+    la $a0, lit_7
+    li $v0, 4
+    syscall
+    la $a0, ws+16
+    li $a1, 2
+    li $a2, 0
+    li $a3, 0
+    jal rt_print_num
+    li $a0, 10
+    li $v0, 11
+    syscall
+    li $v0, 1
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+93
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 1
+    li $a2, 0
+    jal rt_num_store
+skip_95:
+endif_94:
+    j endif_96
+else_74:
     la $a0, lit_8
     li $v0, 4
     syscall
@@ -772,45 +889,21 @@ else_72:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_74:
+skip_97:
+endif_96:
 endif_73:
-    j endif_75
-else_61:
-    la $a0, lit_9
-    li $v0, 4
-    syscall
-    la $a0, ws+16
-    li $a1, 2
-    li $a2, 0
-    li $a3, 0
-    jal rt_print_num
-    li $a0, 10
-    li $v0, 11
-    syscall
-    li $v0, 1
-    addiu $sp, $sp, -4
-    sw $v0, 0($sp)
-    la $a0, ws+93
-    lw $a3, 0($sp)
-    addiu $sp, $sp, 4
-    li $a1, 1
-    li $a2, 0
-    jal rt_num_store
-skip_76:
-endif_75:
-endif_60:
     lw $t0, perf_sp
-    beqz $t0, pend_77
+    beqz $t0, pend_98
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 2
-    bne $t2, $t3, pend_77
+    bne $t2, $t3, pend_98
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_77:
+pend_98:
 para_2_00000_OPEN_FILE_PRODUTOS:
     li $v0, 0
     addiu $sp, $sp, -4
@@ -821,36 +914,36 @@ para_2_00000_OPEN_FILE_PRODUTOS:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_78:
+skip_99:
     la $a0, ws
     li $a1, 14
     lw $t0, file_fd_0
-    bgez $t0, idx_open_already_84
+    bgez $t0, idx_open_already_106
     la $t0, file_path_0
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-idx_path_copy_79:
-    beqz $t2, idx_path_trim_80
+idx_path_copy_100:
+    beqz $t2, idx_path_trim_101
     lbu $t4, 0($t1)
-    beqz $t4, idx_path_trim_80
+    beqz $t4, idx_path_trim_101
     li $t5, 255
-    bge $t3, $t5, idx_open_failed_82
+    bge $t3, $t5, idx_open_failed_103
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j idx_path_copy_79
-idx_path_trim_80:
-    beqz $t3, idx_path_end_81
+    j idx_path_copy_100
+idx_path_trim_101:
+    beqz $t3, idx_path_end_102
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, idx_path_end_81
+    bne $t4, $t5, idx_path_end_102
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j idx_path_trim_80
-idx_path_end_81:
+    j idx_path_trim_101
+idx_path_end_102:
     sb $zero, 0($t0)
     la $a0, file_path_0
     li $a1, 0
@@ -858,7 +951,7 @@ idx_path_end_81:
     li $v0, 13
     syscall
     sw $v0, file_fd_0
-    bltz $v0, idx_open_failed_82
+    bltz $v0, idx_open_not_found_104
     sw $zero, file_index_0
     sw $zero, file_cursor_0
     sw $zero, file_cursor_pending_0
@@ -872,7 +965,7 @@ idx_path_end_81:
     la $a1, file_index_0
     li $a2, 64
     jal rt_index_load
-    bltz $v0, idx_load_failed_83
+    bltz $v0, idx_load_failed_105
     lw $a0, file_fd_0
     li $v0, 16
     syscall
@@ -882,7 +975,7 @@ idx_path_end_81:
     li $v0, 13
     syscall
     sw $v0, file_fd_0
-    bltz $v0, idx_open_failed_82
+    bltz $v0, idx_open_failed_103
     li $t0, 3
     sw $t0, file_mode_0
     li $v0, 0
@@ -894,15 +987,30 @@ idx_path_end_81:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_86:
-    j idx_open_done_85
-idx_load_failed_83:
+skip_108:
+    j idx_open_done_107
+idx_load_failed_105:
     lw $a0, file_fd_0
     li $v0, 16
     syscall
     li $t0, -1
     sw $t0, file_fd_0
-idx_open_failed_82:
+idx_open_failed_103:
+    li $t0, 3
+fd_release_109:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_111
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_110
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_110
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_110:
+    addiu $t0, $t0, 1
+    j fd_release_109
+fd_release_end_111:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -912,9 +1020,36 @@ idx_open_failed_82:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_87:
-    j idx_open_done_85
-idx_open_already_84:
+skip_112:
+    j idx_open_done_107
+idx_open_not_found_104:
+    li $t0, 3
+fd_release_113:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_115
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_114
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_114
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_114:
+    addiu $t0, $t0, 1
+    j fd_release_113
+fd_release_end_115:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_116:
+    j idx_open_done_107
+idx_open_already_106:
     li $v0, 41
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -924,8 +1059,8 @@ idx_open_already_84:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_88:
-idx_open_done_85:
+skip_117:
+idx_open_done_107:
     la $a0, ws+14
     li $a1, 2
     jal rt_num_load
@@ -934,8 +1069,8 @@ idx_open_done_85:
     li $v0, 35
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_89
-    la $a0, lit_10
+    bne $t0, $v0, else_118
+    la $a0, lit_9
     li $v0, 4
     syscall
     li $a0, 10
@@ -944,32 +1079,32 @@ idx_open_done_85:
     la $a0, ws
     li $a1, 14
     lw $t0, file_fd_0
-    bgez $t0, idx_open_already_95
+    bgez $t0, idx_open_already_125
     la $t0, file_path_0
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-idx_path_copy_90:
-    beqz $t2, idx_path_trim_91
+idx_path_copy_119:
+    beqz $t2, idx_path_trim_120
     lbu $t4, 0($t1)
-    beqz $t4, idx_path_trim_91
+    beqz $t4, idx_path_trim_120
     li $t5, 255
-    bge $t3, $t5, idx_open_failed_93
+    bge $t3, $t5, idx_open_failed_122
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j idx_path_copy_90
-idx_path_trim_91:
-    beqz $t3, idx_path_end_92
+    j idx_path_copy_119
+idx_path_trim_120:
+    beqz $t3, idx_path_end_121
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, idx_path_end_92
+    bne $t4, $t5, idx_path_end_121
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j idx_path_trim_91
-idx_path_end_92:
+    j idx_path_trim_120
+idx_path_end_121:
     sb $zero, 0($t0)
     la $a0, file_path_0
     li $a1, 1
@@ -977,7 +1112,7 @@ idx_path_end_92:
     li $v0, 13
     syscall
     sw $v0, file_fd_0
-    bltz $v0, idx_open_failed_93
+    bltz $v0, idx_open_failed_122
     sw $zero, file_index_0
     sw $zero, file_cursor_0
     sw $zero, file_cursor_pending_0
@@ -998,15 +1133,30 @@ idx_path_end_92:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_97:
-    j idx_open_done_96
-idx_load_failed_94:
+skip_127:
+    j idx_open_done_126
+idx_load_failed_124:
     lw $a0, file_fd_0
     li $v0, 16
     syscall
     li $t0, -1
     sw $t0, file_fd_0
-idx_open_failed_93:
+idx_open_failed_122:
+    li $t0, 3
+fd_release_128:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_130
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_129
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_129
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_129:
+    addiu $t0, $t0, 1
+    j fd_release_128
+fd_release_end_130:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1016,9 +1166,36 @@ idx_open_failed_93:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_98:
-    j idx_open_done_96
-idx_open_already_95:
+skip_131:
+    j idx_open_done_126
+idx_open_not_found_123:
+    li $t0, 3
+fd_release_132:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_134
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_133
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_133
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_133:
+    addiu $t0, $t0, 1
+    j fd_release_132
+fd_release_end_134:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_135:
+    j idx_open_done_126
+idx_open_already_125:
     li $v0, 41
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1028,8 +1205,8 @@ idx_open_already_95:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_99:
-idx_open_done_96:
+skip_136:
+idx_open_done_126:
     la $a0, ws+14
     li $a1, 2
     jal rt_num_load
@@ -1038,15 +1215,224 @@ idx_open_done_96:
     li $v0, 0
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_100
+    bne $t0, $v0, else_137
+    lw $a0, file_fd_0
+    bltz $a0, close_failed_138
+    li $v0, 16
+    syscall
+    li $t0, -1
+    sw $t0, file_fd_0
+    sw $zero, file_mode_0
+    li $v0, 0
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_140:
+    j close_done_139
+close_failed_138:
+    li $v0, 42
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_141:
+close_done_139:
+    la $a0, ws
+    li $a1, 14
+    lw $t0, file_fd_0
+    bgez $t0, idx_open_already_148
+    la $t0, file_path_0
+    move $t1, $a0
+    move $t2, $a1
+    li $t3, 0
+idx_path_copy_142:
+    beqz $t2, idx_path_trim_143
+    lbu $t4, 0($t1)
+    beqz $t4, idx_path_trim_143
+    li $t5, 255
+    bge $t3, $t5, idx_open_failed_145
+    sb $t4, 0($t0)
+    addiu $t0, $t0, 1
+    addiu $t1, $t1, 1
+    addiu $t2, $t2, -1
+    addiu $t3, $t3, 1
+    j idx_path_copy_142
+idx_path_trim_143:
+    beqz $t3, idx_path_end_144
+    lbu $t4, -1($t0)
+    li $t5, 32
+    bne $t4, $t5, idx_path_end_144
+    addiu $t0, $t0, -1
+    addiu $t3, $t3, -1
+    j idx_path_trim_143
+idx_path_end_144:
+    sb $zero, 0($t0)
+    la $a0, file_path_0
+    li $a1, 0
+    li $a2, 0
+    li $v0, 13
+    syscall
+    sw $v0, file_fd_0
+    bltz $v0, idx_open_not_found_146
+    sw $zero, file_index_0
+    sw $zero, file_cursor_0
+    sw $zero, file_cursor_pending_0
+    li $t0, 0
+    sw $t0, file_cursor_offset_0
+    li $t0, 10
+    sw $t0, file_cursor_length_0
+    li $t0, 0
+    sw $t0, file_cursor_signed_0
+    move $a0, $v0
+    la $a1, file_index_0
+    li $a2, 64
+    jal rt_index_load
+    bltz $v0, idx_load_failed_147
+    lw $a0, file_fd_0
+    li $v0, 16
+    syscall
+    la $a0, file_path_0
+    li $a1, 9
+    li $a2, 0
+    li $v0, 13
+    syscall
+    sw $v0, file_fd_0
+    bltz $v0, idx_open_failed_145
+    li $t0, 3
+    sw $t0, file_mode_0
+    li $v0, 0
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_150:
+    j idx_open_done_149
+idx_load_failed_147:
+    lw $a0, file_fd_0
+    li $v0, 16
+    syscall
+    li $t0, -1
+    sw $t0, file_fd_0
+idx_open_failed_145:
+    li $t0, 3
+fd_release_151:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_153
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_152
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_152
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_152:
+    addiu $t0, $t0, 1
+    j fd_release_151
+fd_release_end_153:
+    li $v0, 30
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_154:
+    j idx_open_done_149
+idx_open_not_found_146:
+    li $t0, 3
+fd_release_155:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_157
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_156
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_156
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_156:
+    addiu $t0, $t0, 1
+    j fd_release_155
+fd_release_end_157:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_158:
+    j idx_open_done_149
+idx_open_already_148:
+    li $v0, 41
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+14
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_159:
+idx_open_done_149:
+    la $a0, ws+14
+    li $a1, 2
+    jal rt_num_load
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    li $v0, 0
+    lw $t0, 0($sp)
+    addiu $sp, $sp, 4
+    bne $t0, $v0, else_160
     la $a0, ws+83
     move $a2, $a0
     li $a3, 10
-    la $a0, lit_7
+    la $a0, lit_6
     li $a1, 10
     jal rt_copy_pad
-    j endif_101
-else_100:
+    j endif_161
+else_160:
+    la $a0, lit_10
+    li $v0, 4
+    syscall
+    la $a0, ws+14
+    li $a1, 2
+    li $a2, 0
+    li $a3, 0
+    jal rt_print_num
+    li $a0, 10
+    li $v0, 11
+    syscall
+    li $v0, 1
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws+93
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 1
+    li $a2, 0
+    jal rt_num_store
+skip_162:
+endif_161:
+    j endif_163
+else_137:
     la $a0, lit_11
     li $v0, 4
     syscall
@@ -1067,10 +1453,10 @@ else_100:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_102:
-endif_101:
-    j endif_103
-else_89:
+skip_164:
+endif_163:
+    j endif_165
+else_118:
     la $a0, ws+14
     li $a1, 2
     jal rt_num_load
@@ -1079,7 +1465,7 @@ else_89:
     li $v0, 0
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    bne $t0, $v0, else_104
+    bne $t0, $v0, else_166
     la $a0, lit_12
     li $v0, 4
     syscall
@@ -1105,15 +1491,15 @@ else_89:
     sw $t0, 4($sp)
     jal rt_wide_compare
     addiu $sp, $sp, 8
-    bnez $v0, else_105
+    bnez $v0, else_167
     la $a0, ws+83
     move $a2, $a0
     li $a3, 10
-    la $a0, lit_7
+    la $a0, lit_6
     li $a1, 10
     jal rt_copy_pad
-    j endif_106
-else_105:
+    j endif_168
+else_167:
     la $a0, ws+83
     addiu $sp, $sp, -4
     sw $a0, 0($sp)
@@ -1134,10 +1520,10 @@ else_105:
     addiu $sp, $sp, 12
     lw $t0, file_mode_0
     li $t1, 1
-    beq $t0, $t1, idx_start_done_109_mode_ok
+    beq $t0, $t1, idx_start_done_171_mode_ok
     li $t1, 3
-    bne $t0, $t1, idx_start_mode_108
-idx_start_done_109_mode_ok:
+    bne $t0, $t1, idx_start_mode_170
+idx_start_done_171_mode_ok:
     la $a0, file_buf_0
     li $a1, 10
     move $a1, $a0
@@ -1152,7 +1538,7 @@ idx_start_done_109_mode_ok:
     jal rt_index_select
     addiu $sp, $sp, 8
     sw $v0, file_cursor_0
-    beqz $v0, idx_start_missing_107
+    beqz $v0, idx_start_missing_169
     li $t0, 1
     sw $t0, file_cursor_pending_0
     li $t0, 0
@@ -1170,9 +1556,9 @@ idx_start_done_109_mode_ok:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_110:
-    j idx_start_done_109
-idx_start_missing_107:
+skip_172:
+    j idx_start_done_171
+idx_start_missing_169:
     sw $zero, file_cursor_pending_0
     li $v0, 23
     addiu $sp, $sp, -4
@@ -1183,15 +1569,15 @@ idx_start_missing_107:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_111:
+skip_173:
     la $a0, lit_14
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j idx_start_done_109
-idx_start_mode_108:
+    j idx_start_done_171
+idx_start_mode_170:
     li $v0, 47
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1201,11 +1587,11 @@ idx_start_mode_108:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_112:
-idx_start_done_109:
-endif_106:
-    j endif_113
-else_104:
+skip_174:
+idx_start_done_171:
+endif_168:
+    j endif_175
+else_166:
     la $a0, lit_15
     li $v0, 4
     syscall
@@ -1226,21 +1612,21 @@ else_104:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_114:
-endif_113:
-endif_103:
+skip_176:
+endif_175:
+endif_165:
     lw $t0, perf_sp
-    beqz $t0, pend_115
+    beqz $t0, pend_177
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 3
-    bne $t2, $t3, pend_115
+    bne $t2, $t3, pend_177
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_115:
+pend_177:
 para_3_00001_MENU_OPCOES:
     la $a0, lit_16
     li $v0, 4
@@ -1306,7 +1692,7 @@ para_3_00001_MENU_OPCOES:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_116:
+skip_178:
     la $a0, ws+82
     li $a1, 1
     jal rt_num_load
@@ -1315,22 +1701,24 @@ skip_116:
     li $v0, 1
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_118
-    j when_next_119
-when_118:
+    bne $t0, $v0, when_row_failed_182
+    j when_180
+when_row_failed_182:
+    j when_next_181
+when_180:
     lw $t0, perf_sp
     la $t1, perf_stack
     addu $t1, $t1, $t0
     li $t2, 5
     sw $t2, 0($t1)
-    la $t2, ret_120
+    la $t2, ret_183
     sw $t2, 4($t1)
     addiu $t0, $t0, 8
     sw $t0, perf_sp
     j para_4_00002_CREATE_PRODUTO
-ret_120:
-    j eval_end_117
-when_next_119:
+ret_183:
+    j eval_end_179
+when_next_181:
     la $a0, ws+82
     li $a1, 1
     jal rt_num_load
@@ -1339,17 +1727,19 @@ when_next_119:
     li $v0, 2
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_121
-    j when_next_122
-when_121:
+    bne $t0, $v0, when_row_failed_186
+    j when_184
+when_row_failed_186:
+    j when_next_185
+when_184:
     la $a0, lit_24
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j eval_end_117
-when_next_122:
+    j eval_end_179
+when_next_185:
     la $a0, ws+82
     li $a1, 1
     jal rt_num_load
@@ -1358,17 +1748,19 @@ when_next_122:
     li $v0, 3
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_123
-    j when_next_124
-when_123:
+    bne $t0, $v0, when_row_failed_189
+    j when_187
+when_row_failed_189:
+    j when_next_188
+when_187:
     la $a0, lit_25
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j eval_end_117
-when_next_124:
+    j eval_end_179
+when_next_188:
     la $a0, ws+82
     li $a1, 1
     jal rt_num_load
@@ -1377,22 +1769,24 @@ when_next_124:
     li $v0, 4
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_125
-    j when_next_126
-when_125:
+    bne $t0, $v0, when_row_failed_192
+    j when_190
+when_row_failed_192:
+    j when_next_191
+when_190:
     lw $t0, perf_sp
     la $t1, perf_stack
     addu $t1, $t1, $t0
     li $t2, 6
     sw $t2, 0($t1)
-    la $t2, ret_127
+    la $t2, ret_193
     sw $t2, 4($t1)
     addiu $t0, $t0, 8
     sw $t0, perf_sp
     j para_5_00002_SELECT_PRODUTO
-ret_127:
-    j eval_end_117
-when_next_126:
+ret_193:
+    j eval_end_179
+when_next_191:
     la $a0, ws+82
     li $a1, 1
     jal rt_num_load
@@ -1401,9 +1795,11 @@ when_next_126:
     li $v0, 5
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_128
-    j when_next_129
-when_128:
+    bne $t0, $v0, when_row_failed_196
+    j when_194
+when_row_failed_196:
+    j when_next_195
+when_194:
     li $v0, 1
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1413,31 +1809,31 @@ when_128:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_130:
-    j eval_end_117
-when_next_129:
-when_131:
+skip_197:
+    j eval_end_179
+when_next_195:
+when_198:
     la $a0, lit_26
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j eval_end_117
-when_next_132:
-eval_end_117:
+    j eval_end_179
+when_next_199:
+eval_end_179:
     lw $t0, perf_sp
-    beqz $t0, pend_133
+    beqz $t0, pend_200
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 4
-    bne $t2, $t3, pend_133
+    bne $t2, $t3, pend_200
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_133:
+pend_200:
 para_4_00002_CREATE_PRODUTO:
     la $a0, lit_27
     li $v0, 4
@@ -1516,10 +1912,10 @@ para_4_00002_CREATE_PRODUTO:
     syscall
     lw $t0, file_mode_0
     li $t1, 2
-    beq $t0, $t1, idx_write_done_137_mode_ok
+    beq $t0, $t1, idx_write_done_204_mode_ok
     li $t1, 3
-    bne $t0, $t1, idx_write_mode_134
-idx_write_done_137_mode_ok:
+    bne $t0, $t1, idx_write_mode_201
+idx_write_done_204_mode_ok:
     la $a0, ws+18
     li $a1, 64
     addiu $sp, $sp, -8
@@ -1543,7 +1939,7 @@ idx_write_done_137_mode_ok:
     sw $t0, 4($sp)
     jal rt_index_select
     addiu $sp, $sp, 8
-    bnez $v0, idx_write_duplicate_135
+    bnez $v0, idx_write_duplicate_202
     lw $a0, file_index_0
     la $a1, file_buf_0+10
     li $a2, 10
@@ -1554,14 +1950,14 @@ idx_write_done_137_mode_ok:
     sw $t0, 4($sp)
     jal rt_index_select
     addiu $sp, $sp, 8
-    bnez $v0, idx_write_duplicate_135
+    bnez $v0, idx_write_duplicate_202
     lw $a0, file_fd_0
     la $a1, file_buf_0
     li $a2, 64
     li $v0, 15
     syscall
     li $t0, 64
-    bne $v0, $t0, idx_write_failed_136
+    bne $v0, $t0, idx_write_failed_203
     la $a0, file_index_0
     la $a1, file_buf_0
     li $a2, 64
@@ -1575,15 +1971,15 @@ idx_write_done_137_mode_ok:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_138:
+skip_205:
     la $a0, lit_33
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j idx_write_done_137
-idx_write_duplicate_135:
+    j idx_write_done_204
+idx_write_duplicate_202:
     li $v0, 22
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1593,7 +1989,7 @@ idx_write_duplicate_135:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_139:
+skip_206:
     la $a0, lit_34
     li $v0, 4
     syscall
@@ -1614,9 +2010,9 @@ skip_139:
     li $a1, 1
     li $a2, 0
     jal rt_num_store
-skip_140:
-    j idx_write_done_137
-idx_write_mode_134:
+skip_207:
+    j idx_write_done_204
+idx_write_mode_201:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1626,9 +2022,9 @@ idx_write_mode_134:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_141:
-    j idx_write_done_137
-idx_write_failed_136:
+skip_208:
+    j idx_write_done_204
+idx_write_failed_203:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1638,20 +2034,20 @@ idx_write_failed_136:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_142:
-idx_write_done_137:
+skip_209:
+idx_write_done_204:
     lw $t0, perf_sp
-    beqz $t0, pend_143
+    beqz $t0, pend_210
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 5
-    bne $t2, $t3, pend_143
+    bne $t2, $t3, pend_210
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_143:
+pend_210:
 para_5_00002_SELECT_PRODUTO:
     la $a0, lit_35
     li $v0, 4
@@ -1701,10 +2097,10 @@ para_5_00002_SELECT_PRODUTO:
     addiu $sp, $sp, 12
     lw $t0, file_mode_0
     li $t1, 1
-    beq $t0, $t1, idx_read_done_146_mode_ok
+    beq $t0, $t1, idx_read_done_213_mode_ok
     li $t1, 3
-    bne $t0, $t1, idx_read_mode_144
-idx_read_done_146_mode_ok:
+    bne $t0, $t1, idx_read_mode_211
+idx_read_done_213_mode_ok:
     la $a0, file_buf_0
     li $a1, 10
     move $a1, $a0
@@ -1717,7 +2113,7 @@ idx_read_done_146_mode_ok:
     sw $t0, 4($sp)
     jal rt_index_select
     addiu $sp, $sp, 8
-    beqz $v0, idx_read_missing_145
+    beqz $v0, idx_read_missing_212
     sw $v0, file_cursor_0
     sw $zero, file_cursor_pending_0
     li $t0, 0
@@ -1740,7 +2136,7 @@ idx_read_done_146_mode_ok:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_147:
+skip_214:
     la $a0, file_buf_0
     li $a1, 64
     addiu $sp, $sp, -8
@@ -1800,8 +2196,8 @@ skip_147:
     li $a0, 10
     li $v0, 11
     syscall
-    j idx_read_done_146
-idx_read_missing_145:
+    j idx_read_done_213
+idx_read_missing_212:
     li $v0, 23
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1811,15 +2207,15 @@ idx_read_missing_145:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_148:
+skip_215:
     la $a0, lit_38
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j idx_read_done_146
-idx_read_mode_144:
+    j idx_read_done_213
+idx_read_mode_211:
     li $v0, 47
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -1829,20 +2225,20 @@ idx_read_mode_144:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_149:
-idx_read_done_146:
+skip_216:
+idx_read_done_213:
     lw $t0, perf_sp
-    beqz $t0, pend_150
+    beqz $t0, pend_217
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 6
-    bne $t2, $t3, pend_150
+    bne $t2, $t3, pend_217
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_150:
+pend_217:
     li $v0, 10
     syscall
 
@@ -2173,6 +2569,79 @@ rt_wide_increment_zero_loop:
     addiu $t0, $t0, 1
     j rt_wide_increment_zero_loop
 rt_wide_increment_return:
+    jr $ra
+
+# Parse a text value into tmp_buf. Returns its digit length and decimal scale.
+rt_wide_parse:
+    addiu $sp, $sp, -36
+    sw $s0, 0($sp)
+    sw $s1, 4($sp)
+    sw $s2, 8($sp)
+    sw $s3, 12($sp)
+    sw $s4, 16($sp)
+    sw $s5, 20($sp)
+    sw $s6, 24($sp)
+    sw $s7, 28($sp)
+    sw $ra, 32($sp)
+    move $s0, $a0
+    move $s1, $a1
+    move $s2, $a2
+    move $s3, $zero
+    move $s4, $zero
+    move $s5, $zero
+    move $s6, $zero
+rt_wide_parse_loop:
+    beqz $s1, rt_wide_parse_end
+    lbu $t0, 0($s0)
+    addiu $s0, $s0, 1
+    addiu $s1, $s1, -1
+    li $t1, 45
+    bne $t0, $t1, rt_wide_parse_plus
+    li $s3, 1
+    j rt_wide_parse_loop
+rt_wide_parse_plus:
+    li $t1, 43
+    beq $t0, $t1, rt_wide_parse_loop
+    li $t1, 46
+    bne $t0, $t1, rt_wide_parse_digit
+    li $s4, 1
+    j rt_wide_parse_loop
+rt_wide_parse_digit:
+    addiu $t1, $t0, -48
+    sltiu $t1, $t1, 10
+    beqz $t1, rt_wide_parse_loop
+    sb $t0, 0($s2)
+    addiu $s2, $s2, 1
+    addiu $s6, $s6, 1
+    beqz $s4, rt_wide_parse_loop
+    addiu $s5, $s5, 1
+    j rt_wide_parse_loop
+rt_wide_parse_end:
+    bnez $s6, rt_wide_parse_sign
+    li $t0, 48
+    sb $t0, 0($s2)
+    addiu $s6, $s6, 1
+    move $s2, $a2
+    addiu $s2, $s2, 1
+rt_wide_parse_sign:
+    beqz $s3, rt_wide_parse_return
+    lbu $t0, -1($s2)
+    addiu $t0, $t0, 0x40
+    sb $t0, -1($s2)
+rt_wide_parse_return:
+    move $a0, $a2
+    move $a1, $s6
+    move $v0, $s5
+    lw $s0, 0($sp)
+    lw $s1, 4($sp)
+    lw $s2, 8($sp)
+    lw $s3, 12($sp)
+    lw $s4, 16($sp)
+    lw $s5, 20($sp)
+    lw $s6, 24($sp)
+    lw $s7, 28($sp)
+    lw $ra, 32($sp)
+    addiu $sp, $sp, 36
     jr $ra
 
 # Read a numeric line and align its DISPLAY digits into the target.

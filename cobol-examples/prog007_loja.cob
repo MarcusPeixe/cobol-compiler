@@ -94,6 +94,8 @@
            
            PERFORM 00001-MENU-OPCOES UNTIL WS-EXIT = 1.
 
+           CLOSE FD-PRODUTOS-KEY.
+           OPEN OUTPUT FD-PRODUTOS-KEY.
            WRITE REGISTRO-CHAVE FROM WS-ULTIMO-PID.
            CLOSE FD-PRODUTOS-KEY.
            CLOSE FD-PRODUTOS.
@@ -130,7 +132,14 @@
               DISPLAY "-- PROG10-001.DAT NOT FOUND - CREATING NEW"
               OPEN OUTPUT FD-PRODUTOS
               IF WS-FILE-STATUS-PROD = 0
-                 MOVE 0 TO WS-ULTIMO-PID
+                 CLOSE FD-PRODUTOS
+                 OPEN I-O FD-PRODUTOS
+                 IF WS-FILE-STATUS-PROD = 0
+                    MOVE 0 TO WS-ULTIMO-PID
+                 ELSE
+                    DISPLAY "-- ERRO AO REABRIR ARQUIVO DE DADOS -->"
+                            WS-FILE-STATUS-PROD
+                    MOVE 1 TO WS-EXIT
               ELSE
                  DISPLAY "-- ERRO AO CRIAR ARQUIVO DE DADOS -->"
                          WS-FILE-STATUS-PROD

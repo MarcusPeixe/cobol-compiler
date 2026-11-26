@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::diagnostics::Diagnostic;
 use crate::lexer::{Keyword, Token, TokenKind};
 use crate::source::Span;
@@ -9,6 +11,9 @@ pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
+    /// Level-88 names declared so far, used to tell a condition-name from
+    /// the object of an abbreviated relation such as `A = 1 OR B`.
+    condition_names: HashSet<String>,
 }
 
 impl Parser {
@@ -17,6 +22,7 @@ impl Parser {
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
+            condition_names: HashSet::new(),
         }
     }
 
@@ -204,9 +210,13 @@ impl Parser {
 
         let procedure_start = self.pos;
         let procedure_division = self.try_parse_procedure_division();
-        if procedure_division.is_none() && self.pos != procedure_start {
-            self.report_unsupported(self.pos, "malformed PROCEDURE DIVISION");
-            self.recover_to_end_program();
+        if procedure_division.is_none() {
+            if self.pos != procedure_start {
+                self.report_unsupported(self.pos, "malformed PROCEDURE DIVISION");
+                self.recover_to_end_program();
+            } else {
+                self.report_parse_error(self.pos, "missing mandatory PROCEDURE DIVISION");
+            }
         }
         self.try_parse_end_program();
         if self.current_token().is_some() {
@@ -435,7 +445,54 @@ impl Parser {
         self.expect_keyword(Keyword::Section).ok()?;
         self.expect_period().ok()?;
 
-        Some(ConfigurationSection { span })
+        let mut section = ConfigurationSection {
+            span,
+            source_computer: None,
+            object_computer: None,
+        };
+        while self.is_identifier_at("SOURCE-COMPUTER") || self.is_identifier_at("OBJECT-COMPUTER") {
+            let source = self.is_identifier_at("SOURCE-COMPUTER");
+            let clause_span = self.current_token()?.span;
+            self.advance();
+            self.expect_period().ok()?;
+            let (name, _) = self.expect_identifier().ok()?;
+            let mut clauses = Vec::new();
+            if self
+                .current_token()
+                .is_some_and(|token| matches!(token.kind, TokenKind::Period))
+            {
+                self.advance();
+            }
+            while self.current_token().is_some_and(|token| {
+                !matches!(token.kind, TokenKind::Period)
+                    && !self.is_identifier_at("SOURCE-COMPUTER")
+                    && !self.is_identifier_at("OBJECT-COMPUTER")
+                    && !self.is_identifier_at("INPUT-OUTPUT")
+                    && !self.is_keyword_at(Keyword::Data)
+                    && !self.is_keyword_at(Keyword::Procedure)
+            }) {
+                let token = self.current_token()?.clone();
+                clauses.push(token.kind.to_string());
+                self.advance();
+            }
+            if self
+                .current_token()
+                .is_some_and(|token| matches!(token.kind, TokenKind::Period))
+            {
+                self.advance();
+            }
+            let description = ComputerDescription {
+                span: clause_span,
+                name,
+                clauses,
+            };
+            if source {
+                section.source_computer = Some(description);
+            } else {
+                section.object_computer = Some(description);
+            }
+        }
+        Some(section)
     }
 
     fn try_parse_input_output_section(&mut self) -> Option<InputOutputSection> {
@@ -474,6 +531,7 @@ impl Parser {
             organization: None,
             access_mode: None,
             record_key: None,
+            relative_key: None,
             alternate_keys: Vec::new(),
             file_status: None,
         };
@@ -494,6 +552,10 @@ impl Parser {
                 self.consume_identifier_matching("KEY");
                 self.consume_identifier_matching("IS");
                 entry.record_key = self.parse_primary_expression().ok();
+            } else if self.consume_identifier_matching("RELATIVE") {
+                self.consume_identifier_matching("KEY");
+                self.consume_identifier_matching("IS");
+                entry.relative_key = self.parse_primary_expression().ok();
             } else if self.consume_identifier_matching("ALTERNATE") {
                 self.consume_identifier_matching("RECORD");
                 self.consume_identifier_matching("KEY");
@@ -658,6 +720,7 @@ impl Parser {
         let mut value = None;
         let mut occurs = None;
         let mut indexed_by = Vec::new();
+        let mut redefines = None;
 
         while let Some(token) = self.current_token() {
             match token.kind {
@@ -677,6 +740,7 @@ impl Parser {
                 }
                 TokenKind::Identifier(ref id) if id == "VALUE" || id == "VALUES" => {
                     self.advance();
+                    self.consume_identifier_matching("IS");
                     let negative = matches!(
                         self.current_token().map(|t| &t.kind),
                         Some(TokenKind::Minus)
@@ -705,6 +769,10 @@ impl Parser {
                     }
                     self.consume_identifier_matching("TIMES");
                 }
+                TokenKind::Identifier(ref id) if id == "REDEFINES" => {
+                    self.advance();
+                    redefines = self.consume_identifier().map(|(name, _)| name);
+                }
                 TokenKind::Identifier(ref id) if id == "INDEXED" => {
                     self.advance();
                     self.consume_identifier_matching("BY");
@@ -726,6 +794,48 @@ impl Parser {
             }
         }
 
+        let mut condition_names = Vec::new();
+        while self.peek_level_number() == Some(88) {
+            let condition_span = self.current_token()?.span;
+            self.parse_level_number()?;
+            let (condition_name, _) = self.consume_identifier()?;
+            let mut values = Vec::new();
+            if self.consume_identifier_matching("VALUE")
+                || self.consume_identifier_matching("VALUES")
+            {
+                self.consume_identifier_matching("IS");
+                while let Some(first) = self.parse_literal() {
+                    let through = if self.consume_identifier_matching("THRU")
+                        || self.consume_identifier_matching("THROUGH")
+                    {
+                        self.parse_literal()
+                    } else {
+                        None
+                    };
+                    values.push(ConditionValue { first, through });
+                    if self
+                        .current_token()
+                        .is_some_and(|token| matches!(token.kind, TokenKind::Comma))
+                    {
+                        self.advance();
+                    }
+                }
+            }
+            if self
+                .current_token()
+                .is_some_and(|token| matches!(token.kind, TokenKind::Period))
+            {
+                self.advance();
+            }
+            condition_names.push(ConditionName {
+                span: condition_span,
+                name: condition_name.clone(),
+                values,
+            });
+            self.condition_names
+                .insert(condition_name.to_ascii_uppercase());
+        }
+
         let mut children = Vec::new();
         while let Some(item) = self.try_parse_data_item(level) {
             children.push(item);
@@ -739,6 +849,8 @@ impl Parser {
             value,
             occurs,
             indexed_by,
+            redefines,
+            condition_names,
             children,
         })
     }
@@ -796,13 +908,37 @@ impl Parser {
         self.expect_period().ok()?;
 
         let mut paragraphs = Vec::new();
-        while let Some(para) = self.try_parse_paragraph() {
-            paragraphs.push(para);
+        let mut sections = Vec::new();
+        loop {
+            if self.is_procedure_section_start() {
+                let (name, section_span) = self.consume_identifier()?;
+                self.expect_keyword(Keyword::Section).ok()?;
+                self.expect_period().ok()?;
+                let mut section_paragraphs = Vec::new();
+                while !self.is_procedure_section_start() {
+                    if let Some(para) = self.try_parse_paragraph() {
+                        paragraphs.push(para.clone());
+                        section_paragraphs.push(para);
+                    } else {
+                        break;
+                    }
+                }
+                sections.push(ProcedureSection {
+                    span: section_span,
+                    name,
+                    paragraphs: section_paragraphs,
+                });
+            } else if let Some(para) = self.try_parse_paragraph() {
+                paragraphs.push(para);
+            } else {
+                break;
+            }
         }
 
         Some(ProcedureDivision {
             span: div_start,
             paragraphs,
+            sections,
         })
     }
 
@@ -817,6 +953,7 @@ impl Parser {
         let mut statements = Vec::new();
         loop {
             if self.is_paragraph_start()
+                || self.is_procedure_section_start()
                 || self.is_keyword_at(Keyword::Procedure)
                 || self.is_end_program_start()
             {
@@ -858,6 +995,16 @@ impl Parser {
                 self.advance();
                 Some(Ok(Statement::StopRun(span)))
             }
+            Some(TokenKind::Identifier(id)) if id == "CONTINUE" || id == "EXIT" => {
+                let span = self.current_token().expect("token was matched").span;
+                let is_exit = id == "EXIT";
+                self.advance();
+                Some(Ok(if is_exit {
+                    Statement::Exit(span)
+                } else {
+                    Statement::Continue(span)
+                }))
+            }
             Some(TokenKind::Identifier(id)) if matches!(id.as_str(), "GO" | "GOBACK" | "GOTO") => {
                 Some(self.parse_goto_statement())
             }
@@ -891,6 +1038,13 @@ impl Parser {
             Some(TokenKind::Identifier(id)) if id == "START" => Some(self.parse_start_statement()),
             Some(TokenKind::Identifier(id)) if id == "INITIALIZE" => {
                 Some(self.parse_initialize_statement())
+            }
+            Some(TokenKind::Identifier(id)) if id == "CALL" => Some(self.parse_call_statement()),
+            Some(TokenKind::Identifier(id)) if id == "STRING" => {
+                Some(self.parse_string_statement())
+            }
+            Some(TokenKind::Identifier(id)) if id == "UNSTRING" => {
+                Some(self.parse_unstring_statement())
             }
             _ => None,
         };
@@ -932,6 +1086,8 @@ impl Parser {
             || self.is_phrase_at(&["NOT", "AT", "END"])
             || self.is_phrase_at(&["INVALID", "KEY"])
             || self.is_phrase_at(&["NOT", "INVALID", "KEY"])
+            || self.is_phrase_at(&["ON", "OVERFLOW"])
+            || self.is_phrase_at(&["NOT", "ON", "OVERFLOW"])
             || matches!(
                 self.current_token().map(|token| &token.kind),
                 Some(TokenKind::Identifier(name)) if matches!(
@@ -943,6 +1099,8 @@ impl Parser {
                         | "END-WRITE"
                         | "END-START"
                         | "END-PERFORM"
+                        | "END-STRING"
+                        | "END-UNSTRING"
                 )
             )
     }
@@ -1259,6 +1417,9 @@ impl Parser {
                     | "SET"
                     | "INSPECT"
                     | "INITIALIZE"
+                    | "CALL"
+                    | "STRING"
+                    | "UNSTRING"
             ),
             _ => false,
         }
@@ -1337,6 +1498,211 @@ impl Parser {
         Ok(Statement::Accept(AcceptStatement { span, target }))
     }
 
+    fn parse_call_statement(&mut self) -> Result<Statement, ParseError> {
+        let span = self.consume_verb("CALL")?;
+        let program = self.parse_expression()?;
+        let mut using = Vec::new();
+        if self.consume_identifier_matching("USING") {
+            while !self.at_statement_boundary()
+                && !self.is_identifier_at("RETURNING")
+                && !self.is_identifier_at("END-CALL")
+            {
+                if matches!(
+                    self.current_token().map(|token| &token.kind),
+                    Some(TokenKind::Comma)
+                ) {
+                    self.advance();
+                    continue;
+                }
+                self.consume_identifier_matching("BY");
+                let mode = if self.consume_identifier_matching("CONTENT") {
+                    CallPassingMode::Content
+                } else if self.consume_identifier_matching("VALUE") {
+                    CallPassingMode::Value
+                } else {
+                    self.consume_identifier_matching("REFERENCE");
+                    CallPassingMode::Reference
+                };
+                using.push(CallArgument {
+                    mode,
+                    expression: self.parse_expression()?,
+                });
+            }
+        }
+        let returning = if self.consume_identifier_matching("RETURNING") {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+        self.consume_identifier_matching("END-CALL");
+        Ok(Statement::Call(CallStatement {
+            span,
+            program,
+            using,
+            returning,
+        }))
+    }
+
+    fn parse_string_delimiters(&mut self) -> Result<Vec<StringDelimiter>, ParseError> {
+        let mut delimiters = Vec::new();
+        if !self.consume_identifier_matching("DELIMITED") {
+            return Ok(delimiters);
+        }
+        if !self.consume_identifier_matching("BY") {
+            return Err(ParseError::InvalidStatement);
+        }
+        loop {
+            let all = self.consume_identifier_matching("ALL");
+            let expression = self.parse_expression()?;
+            delimiters.push(StringDelimiter { all, expression });
+            if !self.consume_identifier_matching("OR") {
+                break;
+            }
+        }
+        Ok(delimiters)
+    }
+
+    fn parse_string_statement(&mut self) -> Result<Statement, ParseError> {
+        let span = self.consume_verb("STRING")?;
+        let mut sources = Vec::new();
+        let mut operands = Vec::new();
+        while !self.is_identifier_at("INTO") && !self.at_statement_boundary() {
+            if matches!(
+                self.current_token().map(|token| &token.kind),
+                Some(TokenKind::Comma)
+            ) {
+                self.advance();
+                continue;
+            }
+            if self.consume_identifier_matching("DELIMITED") {
+                self.consume_identifier_matching("BY");
+                let delimiter = if self.consume_identifier_matching("SIZE") {
+                    None
+                } else {
+                    Some(self.parse_expression()?)
+                };
+                sources.push(StringSource {
+                    operands: std::mem::take(&mut operands),
+                    delimiter,
+                });
+            } else {
+                operands.push(self.parse_expression()?);
+            }
+        }
+        if !operands.is_empty() {
+            sources.push(StringSource {
+                operands,
+                delimiter: None,
+            });
+        }
+        if !self.consume_identifier_matching("INTO") {
+            return Err(ParseError::InvalidStatement);
+        }
+        let target = self.parse_expression()?;
+        let pointer = if self.consume_identifier_matching("WITH") {
+            self.consume_identifier_matching("POINTER");
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+        let (on_overflow, not_on_overflow) = self.parse_overflow_handlers("END-STRING");
+        Ok(Statement::String(StringStatement {
+            span,
+            sources,
+            target,
+            pointer,
+            on_overflow,
+            not_on_overflow,
+        }))
+    }
+
+    fn parse_unstring_statement(&mut self) -> Result<Statement, ParseError> {
+        let span = self.consume_verb("UNSTRING")?;
+        let source = self.parse_expression()?;
+        let mut delimiters = self.parse_string_delimiters()?;
+        while self.consume_identifier_matching("OR") {
+            let all = self.consume_identifier_matching("ALL");
+            delimiters.push(StringDelimiter {
+                all,
+                expression: self.parse_expression()?,
+            });
+        }
+        if !self.consume_identifier_matching("INTO") {
+            return Err(ParseError::InvalidStatement);
+        }
+        let mut targets = Vec::new();
+        let mut pointer = None;
+        let mut tallying = None;
+        while !self.at_statement_boundary()
+            && !self.is_phrase_at(&["ON", "OVERFLOW"])
+            && !self.is_phrase_at(&["NOT", "ON", "OVERFLOW"])
+            && !self.is_identifier_at("END-UNSTRING")
+        {
+            if self.is_phrase_at(&["WITH", "POINTER"]) {
+                self.pos += 2;
+                pointer = Some(self.parse_expression()?);
+                continue;
+            }
+            if self.is_identifier_at("TALLYING") {
+                self.advance();
+                self.consume_identifier_matching("IN");
+                tallying = Some(self.parse_expression()?);
+                continue;
+            }
+            if matches!(
+                self.current_token().map(|token| &token.kind),
+                Some(TokenKind::Comma)
+            ) {
+                self.advance();
+                continue;
+            }
+            let expression = self.parse_expression()?;
+            let mut target = UnstringTarget {
+                expression,
+                delimiter_into: None,
+                count_into: None,
+            };
+            loop {
+                if self.is_phrase_at(&["DELIMITER", "IN"]) {
+                    self.pos += 2;
+                    target.delimiter_into = Some(self.parse_expression()?);
+                } else if self.is_phrase_at(&["COUNT", "IN"]) {
+                    self.pos += 2;
+                    target.count_into = Some(self.parse_expression()?);
+                } else {
+                    break;
+                }
+            }
+            targets.push(target);
+        }
+        let (on_overflow, not_on_overflow) = self.parse_overflow_handlers("END-UNSTRING");
+        Ok(Statement::Unstring(UnstringStatement {
+            span,
+            source,
+            delimiters,
+            targets,
+            pointer,
+            tallying,
+            on_overflow,
+            not_on_overflow,
+        }))
+    }
+
+    fn parse_overflow_handlers(&mut self, closing: &str) -> (Vec<Statement>, Vec<Statement>) {
+        let mut on_overflow = Vec::new();
+        let mut not_on_overflow = Vec::new();
+        if self.is_phrase_at(&["ON", "OVERFLOW"]) {
+            self.pos += 2;
+            on_overflow = self.parse_statement_block();
+        }
+        if self.is_phrase_at(&["NOT", "ON", "OVERFLOW"]) {
+            self.pos += 3;
+            not_on_overflow = self.parse_statement_block();
+        }
+        self.consume_identifier_matching(closing);
+        (on_overflow, not_on_overflow)
+    }
+
     fn at_perform_option(&self) -> bool {
         self.is_identifier_at("UNTIL")
             || self.is_identifier_at("VARYING")
@@ -1359,7 +1725,7 @@ impl Parser {
         &mut self,
         span: Span,
         paragraph: Option<String>,
-    ) -> Result<PerformVarying, ParseError> {
+    ) -> Result<Box<PerformVarying>, ParseError> {
         if !self.consume_identifier_matching("VARYING") {
             return Err(ParseError::InvalidStatement);
         }
@@ -1376,20 +1742,43 @@ impl Parser {
             return Err(ParseError::InvalidStatement);
         }
         let condition = self.parse_condition()?;
+        let mut after = Vec::new();
+        while self.consume_identifier_matching("AFTER") {
+            let variable = self.parse_primary_expression()?;
+            if !self.consume_identifier_matching("FROM") {
+                return Err(ParseError::InvalidStatement);
+            }
+            let after_from = self.parse_expression()?;
+            if !self.consume_identifier_matching("BY") {
+                return Err(ParseError::InvalidStatement);
+            }
+            let after_by = self.parse_expression()?;
+            if !self.consume_identifier_matching("UNTIL") {
+                return Err(ParseError::InvalidStatement);
+            }
+            let after_condition = self.parse_condition()?;
+            after.push(PerformAfter {
+                variable,
+                from: after_from,
+                by: after_by,
+                condition: after_condition,
+            });
+        }
         let body = if paragraph.is_none() {
             self.parse_perform_body()
         } else {
             Vec::new()
         };
-        Ok(PerformVarying {
+        Ok(Box::new(PerformVarying {
             span,
             paragraph,
             variable,
             from,
             by,
             condition,
+            after,
             body,
-        })
+        }))
     }
 
     /// Statements of an inline PERFORM, up to and including `END-PERFORM`.
@@ -1405,13 +1794,17 @@ impl Parser {
         if self.at_perform_option() || self.is_statement_start() || self.at_clause_boundary() {
             return self.parse_inline_perform(span);
         }
+
         let (name, _) = self.expect_identifier()?;
         if self.consume_identifier_matching("THRU") || self.consume_identifier_matching("THROUGH") {
             let (last, _) = self.expect_identifier()?;
+            self.consume_perform_test();
+            let control = self.parse_perform_control(span, Some(name.clone()))?;
             return Ok(Statement::Perform(PerformStatement::Thru {
                 first: name,
                 last,
                 span,
+                control,
             }));
         }
         self.consume_perform_test();
@@ -1440,6 +1833,27 @@ impl Parser {
                 name, span,
             )))
         }
+    }
+
+    fn parse_perform_control(
+        &mut self,
+        span: Span,
+        paragraph: Option<String>,
+    ) -> Result<Option<PerformControl>, ParseError> {
+        if self.is_identifier_at("VARYING") {
+            return Ok(Some(PerformControl::Varying(
+                self.parse_perform_varying(span, paragraph)?,
+            )));
+        }
+        if self.is_times_option() {
+            let count = self.parse_primary_expression()?;
+            self.consume_identifier_matching("TIMES");
+            return Ok(Some(PerformControl::Times(count)));
+        }
+        if self.consume_identifier_matching("UNTIL") {
+            return Ok(Some(PerformControl::Until(self.parse_condition()?)));
+        }
+        Ok(None)
     }
 
     fn consume_perform_test(&mut self) {
@@ -1583,10 +1997,21 @@ impl Parser {
             &subject,
             Expression::FigurativeConstant(word, _) if word == "TRUE" || word == "FALSE"
         );
+        let mut also_subjects = Vec::new();
+        let mut also_condition_subjects = Vec::new();
+        while self.consume_identifier_matching("ALSO") {
+            let also_subject = self.parse_expression()?;
+            also_condition_subjects.push(matches!(
+                &also_subject,
+                Expression::FigurativeConstant(word, _) if word == "TRUE" || word == "FALSE"
+            ));
+            also_subjects.push(also_subject);
+        }
         let mut whens = Vec::new();
         while self.is_identifier_at("WHEN") {
             let when_span = self.tokens[self.pos].span;
             let mut choices = Vec::new();
+            let mut also_choices = Vec::new();
             let mut other = false;
             // Stacked `WHEN` clauses share one statement block.
             while self.is_identifier_at("WHEN") {
@@ -1594,13 +2019,22 @@ impl Parser {
                 if self.consume_identifier_matching("OTHER") {
                     other = true;
                 } else {
-                    choices.push(self.parse_evaluate_choice(condition_subject)?);
+                    let mut row = vec![self.parse_evaluate_choice(condition_subject)?];
+                    for condition_subject in &also_condition_subjects {
+                        if !self.consume_identifier_matching("ALSO") {
+                            return Err(ParseError::InvalidStatement);
+                        }
+                        row.push(self.parse_evaluate_choice(*condition_subject)?);
+                    }
+                    choices.push(row.remove(0));
+                    also_choices.push(row);
                 }
             }
             let statements = self.parse_statement_block();
             whens.push(EvaluateWhen {
                 span: when_span,
                 choices,
+                also_choices,
                 other,
                 statements,
             });
@@ -1612,6 +2046,7 @@ impl Parser {
         Ok(Statement::Evaluate(EvaluateStatement {
             span,
             subject,
+            also_subjects,
             whens,
         }))
     }
@@ -2071,6 +2506,16 @@ impl Parser {
     }
 
     fn parse_subscript(&mut self, name: String, start: Span) -> Result<Expression, ParseError> {
+        let base = Expression::Identifier(name.clone(), start);
+        self.parse_subscript_on(base, name, start)
+    }
+
+    fn parse_subscript_on(
+        &mut self,
+        base: Expression,
+        name: String,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.advance();
         let mut indices = Vec::new();
         loop {
@@ -2089,11 +2534,21 @@ impl Parser {
                 if indices.is_empty() {
                     return Err(ParseError::InvalidStatement);
                 }
-                return Ok(Expression::Subscript {
+                let result = Expression::Subscript {
                     name,
                     indices,
                     span: Span::new(start.file, start.start, end),
-                });
+                };
+                return if self
+                    .current_token()
+                    .is_some_and(|token| matches!(token.kind, TokenKind::LParen))
+                {
+                    let nested_start = result.span();
+                    let nested_name = expression_reference_name(&result);
+                    self.parse_subscript_on(result, nested_name, nested_start)
+                } else {
+                    Ok(result)
+                };
             }
             indices.push(self.parse_expression()?);
             if indices.len() == 1
@@ -2101,7 +2556,7 @@ impl Parser {
                     .current_token()
                     .is_some_and(|token| matches!(token.kind, TokenKind::Colon))
             {
-                return self.parse_ref_mod(name, start, indices.remove(0));
+                return self.parse_ref_mod(base.clone(), name, start, indices.remove(0));
             }
         }
     }
@@ -2109,6 +2564,7 @@ impl Parser {
     /// Parses the rest of `name(start:[length])`, after the start expression.
     fn parse_ref_mod(
         &mut self,
+        base: Expression,
         name: String,
         span_start: Span,
         start: Expression,
@@ -2130,12 +2586,26 @@ impl Parser {
         }
         let end = token.span.end;
         self.advance();
-        Ok(Expression::RefMod {
+        let result = Expression::RefMod {
             name,
+            base: Box::new(base),
             start: Box::new(start),
             length,
             span: Span::new(span_start.file, span_start.start, end),
-        })
+        };
+        if self
+            .current_token()
+            .is_some_and(|token| matches!(token.kind, TokenKind::LParen))
+        {
+            let nested_start = result.span();
+            let nested_name = match &result {
+                Expression::RefMod { name, .. } => name.clone(),
+                _ => unreachable!(),
+            };
+            self.parse_subscript_on(result, nested_name, nested_start)
+        } else {
+            Ok(result)
+        }
     }
 
     fn parse_initialize_statement(&mut self) -> Result<Statement, ParseError> {
@@ -2151,11 +2621,18 @@ impl Parser {
         self.parse_or_condition()
     }
 
+    fn is_condition_name_at(&self) -> bool {
+        matches!(
+            self.current_token().map(|token| &token.kind),
+            Some(TokenKind::Identifier(name)) if self.condition_names.contains(name)
+        )
+    }
+
     fn parse_or_condition(&mut self) -> Result<Condition, ParseError> {
         let mut cond = self.parse_and_condition()?;
         while self.consume_identifier_matching("OR") {
             let right = if let Some((left, op)) = last_relation(&cond) {
-                if self.is_expression_start() {
+                if self.is_expression_start() && !self.is_condition_name_at() {
                     let start = self.pos;
                     let expression = self.parse_expression()?;
                     if self.consume_relational_operator().is_none() {
@@ -2221,7 +2698,23 @@ impl Parser {
                 span,
             })
         } else {
-            Err(ParseError::InvalidStatement)
+            match left {
+                Expression::Identifier(name, span) => Ok(Condition::ConditionName {
+                    name,
+                    indices: Vec::new(),
+                    span,
+                }),
+                Expression::Subscript {
+                    name,
+                    indices,
+                    span,
+                } => Ok(Condition::ConditionName {
+                    name,
+                    indices,
+                    span,
+                }),
+                _ => Err(ParseError::InvalidStatement),
+            }
         }
     }
 
@@ -2315,12 +2808,24 @@ impl Parser {
             .unwrap_or(false)
     }
 
+    /// A paragraph header is a name and a period that begins a new sentence.
     fn is_paragraph_start(&self) -> bool {
         self.is_identifier_at_next()
             && self
                 .tokens
                 .get(self.pos + 1)
                 .is_some_and(|token| matches!(token.kind, TokenKind::Period))
+            && (self.pos == 0 || matches!(self.tokens[self.pos - 1].kind, TokenKind::Period))
+            && !self.is_identifier_at("CONTINUE")
+            && !self.is_identifier_at("EXIT")
+    }
+
+    fn is_procedure_section_start(&self) -> bool {
+        self.is_identifier_at_next()
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|token| matches!(&token.kind, TokenKind::Keyword(Keyword::Section)))
     }
 
     fn is_level_number_at(&self) -> bool {
@@ -2366,17 +2871,49 @@ impl Expression {
     }
 }
 
+fn expression_reference_name(expression: &Expression) -> String {
+    match expression {
+        Expression::Identifier(name, _) => name.clone(),
+        Expression::Subscript { name, indices, .. } => format!(
+            "{}({})",
+            name,
+            indices
+                .iter()
+                .map(expression_reference_name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Expression::RefMod {
+            name,
+            start,
+            length,
+            ..
+        } => match length {
+            Some(length) => format!(
+                "{}({}:{})",
+                name,
+                expression_reference_name(start),
+                expression_reference_name(length)
+            ),
+            None => format!("{}({}:)", name, expression_reference_name(start)),
+        },
+        _ => "<expression>".to_string(),
+    }
+}
+
 fn last_relation(condition: &Condition) -> Option<(&Expression, BinaryOperator)> {
     match condition {
         Condition::Relation { left, op, .. } => Some((left, *op)),
         Condition::And { right, .. } | Condition::Or { right, .. } => last_relation(right),
         Condition::Not { condition, .. } => last_relation(condition),
+        Condition::ConditionName { .. } => None,
     }
 }
 
 impl Condition {
     fn span(&self) -> Span {
         match self {
+            Condition::ConditionName { span, .. } => *span,
             Condition::Relation { span, .. } => *span,
             Condition::And { span, .. } => *span,
             Condition::Or { span, .. } => *span,

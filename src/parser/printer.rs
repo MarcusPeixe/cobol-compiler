@@ -33,8 +33,24 @@ pub fn format_program(program: &Program) -> String {
 
     if let Some(env_div) = &program.environment_division {
         output.push_str("  EnvironmentDivision\n");
-        if env_div.configuration_section.is_some() {
+        if let Some(configuration) = &env_div.configuration_section {
             output.push_str("    ConfigurationSection\n");
+            for (label, computer) in [
+                ("SOURCE-COMPUTER", &configuration.source_computer),
+                ("OBJECT-COMPUTER", &configuration.object_computer),
+            ] {
+                if let Some(computer) = computer {
+                    output.push_str(&format!(
+                        "      {label}: {}{}\n",
+                        computer.name,
+                        if computer.clauses.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" {}", computer.clauses.join(" "))
+                        }
+                    ));
+                }
+            }
         }
         if let Some(section) = &env_div.input_output_section {
             output.push_str("    InputOutputSection\n");
@@ -71,10 +87,20 @@ pub fn format_program(program: &Program) -> String {
 
     if let Some(proc_div) = &program.procedure_division {
         output.push_str("  ProcedureDivision\n");
+        for section in &proc_div.sections {
+            output.push_str(&format!("    ProcedureSection: {}\n", section.name));
+            for para in &section.paragraphs {
+                format_paragraph(&mut output, para, 6, 8);
+            }
+        }
         for para in &proc_div.paragraphs {
-            output.push_str(&format!("    Paragraph: {}\n", para.name));
-            for (i, stmt) in para.statements.iter().enumerate() {
-                format_statement(&mut output, stmt, 6, i);
+            if !proc_div.sections.iter().any(|section| {
+                section
+                    .paragraphs
+                    .iter()
+                    .any(|member| member.span == para.span)
+            }) {
+                format_paragraph(&mut output, para, 4, 6);
             }
         }
     }
@@ -98,6 +124,12 @@ fn format_file_control(output: &mut String, control: &FileControl) {
     }
     if let Some(key) = &control.record_key {
         output.push_str(&format!("        record key: {}\n", format_expression(key)));
+    }
+    if let Some(key) = &control.relative_key {
+        output.push_str(&format!(
+            "        relative key: {}\n",
+            format_expression(key)
+        ));
     }
     for key in &control.alternate_keys {
         output.push_str(&format!(
@@ -139,6 +171,9 @@ pub(crate) fn format_data_items(output: &mut String, items: &[DataItem], indent:
         if let Some(occurs) = &item.occurs {
             output.push_str(&format!("{}  OCCURS: {}\n", ind, occurs));
         }
+        if let Some(redefines) = &item.redefines {
+            output.push_str(&format!("{}  REDEFINES: {}\n", ind, redefines));
+        }
         if !item.indexed_by.is_empty() {
             output.push_str(&format!(
                 "{}  INDEXED BY: {}\n",
@@ -146,9 +181,50 @@ pub(crate) fn format_data_items(output: &mut String, items: &[DataItem], indent:
                 item.indexed_by.join(", ")
             ));
         }
+        for condition in &item.condition_names {
+            let values = condition
+                .values
+                .iter()
+                .map(|value| {
+                    let first = format_literal(&value.first);
+                    value.through.as_ref().map_or(first.clone(), |last| {
+                        format!("{first} THRU {}", format_literal(last))
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            output.push_str(&format!(
+                "{}  CONDITION-NAME: {} VALUE {}\n",
+                ind, condition.name, values
+            ));
+        }
         if !item.children.is_empty() {
             format_data_items(output, &item.children, indent + 2);
         }
+    }
+}
+
+fn format_literal(literal: &Literal) -> String {
+    match literal {
+        Literal::Numeric(value, _) => value.clone(),
+        Literal::String(value, _) => format!("\"{value}\""),
+        Literal::FigurativeConstant(value, _) => value.clone(),
+    }
+}
+
+fn format_paragraph(
+    output: &mut String,
+    para: &Paragraph,
+    paragraph_indent: usize,
+    statement_indent: usize,
+) {
+    output.push_str(&format!(
+        "{}Paragraph: {}\n",
+        " ".repeat(paragraph_indent),
+        para.name
+    ));
+    for (i, stmt) in para.statements.iter().enumerate() {
+        format_statement(output, stmt, statement_indent, i);
     }
 }
 
@@ -239,6 +315,27 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                 }
                 PerformStatement::Thru { first, last, .. } => {
                     output.push_str(&format!("{}      {} thru {}\n", ind, first, last));
+                    if let PerformStatement::Thru {
+                        control: Some(control),
+                        ..
+                    } = perform_stmt
+                    {
+                        match control {
+                            PerformControl::Times(times) => output.push_str(&format!(
+                                "{}      times: {}\n",
+                                ind,
+                                format_expression(times)
+                            )),
+                            PerformControl::Until(condition) => output.push_str(&format!(
+                                "{}      until: {}\n",
+                                ind,
+                                format_condition(condition)
+                            )),
+                            PerformControl::Varying(varying) => {
+                                format_varying(output, varying, &ind)
+                            }
+                        }
+                    }
                 }
                 PerformStatement::Varying(varying) => {
                     match &varying.paragraph {
@@ -254,6 +351,16 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                         format_expression(&varying.from),
                         format_expression(&varying.by)
                     ));
+                    for after in &varying.after {
+                        output.push_str(&format!(
+                            "{}      after varying: {} from {} by {} until {}\n",
+                            ind,
+                            format_expression(&after.variable),
+                            format_expression(&after.from),
+                            format_expression(&after.by),
+                            format_condition(&after.condition)
+                        ));
+                    }
                     output.push_str(&format!(
                         "{}      until: {}\n",
                         ind,
@@ -403,6 +510,12 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
         Statement::StopRun(_) => {
             output.push_str(&format!("{}[{}] STOP RUN\n", ind, index));
         }
+        Statement::Continue(_) => {
+            output.push_str(&format!("{}[{}] CONTINUE\n", ind, index));
+        }
+        Statement::Exit(_) => {
+            output.push_str(&format!("{}[{}] EXIT\n", ind, index));
+        }
         Statement::GoTo(goto_stmt) => {
             output.push_str(&format!("{}[{}] GO TO\n", ind, index));
             output.push_str(&format!("{}      {}\n", ind, goto_stmt.target));
@@ -500,12 +613,33 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
         Statement::Evaluate(evaluate) => {
             output.push_str(&format!("{}[{}] EVALUATE\n", ind, index));
             output.push_str(&format!(
-                "{}      subject: {}\n",
+                "{}      subject: {}{}\n",
                 ind,
-                format_expression(&evaluate.subject)
+                format_expression(&evaluate.subject),
+                evaluate
+                    .also_subjects
+                    .iter()
+                    .map(|s| format!(" ALSO {}", format_expression(s)))
+                    .collect::<String>()
             ));
             for when in &evaluate.whens {
-                let mut labels: Vec<String> = when.choices.iter().map(format_choice).collect();
+                let mut labels: Vec<String> = when
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(choice_index, choice)| {
+                        let extra = when
+                            .also_choices
+                            .get(choice_index)
+                            .map(|row| {
+                                row.iter()
+                                    .map(|value| format!(" ALSO {}", format_choice(value)))
+                                    .collect::<String>()
+                            })
+                            .unwrap_or_default();
+                        format!("{}{}", format_choice(choice), extra)
+                    })
+                    .collect();
                 if when.other {
                     labels.push("OTHER".to_string());
                 }
@@ -584,6 +718,139 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
             }
             format_handlers(output, &start.handlers, indent);
         }
+        Statement::Call(call) => {
+            output.push_str(&format!(
+                "{}[{}] CALL {}\n",
+                ind,
+                index,
+                format_expression(&call.program)
+            ));
+            for argument in &call.using {
+                let mode = match argument.mode {
+                    CallPassingMode::Reference => "REFERENCE",
+                    CallPassingMode::Content => "CONTENT",
+                    CallPassingMode::Value => "VALUE",
+                };
+                output.push_str(&format!(
+                    "{}      USING {} {}\n",
+                    ind,
+                    mode,
+                    format_expression(&argument.expression)
+                ));
+            }
+            if let Some(returning) = &call.returning {
+                output.push_str(&format!(
+                    "{}      RETURNING {}\n",
+                    ind,
+                    format_expression(returning)
+                ));
+            }
+        }
+        Statement::String(string) => {
+            output.push_str(&format!("{}[{}] STRING\n", ind, index));
+            for source in &string.sources {
+                output.push_str(&format!(
+                    "{}      {} DELIMITED BY {}\n",
+                    ind,
+                    format_expression_list(&source.operands),
+                    source
+                        .delimiter
+                        .as_ref()
+                        .map_or_else(|| "SIZE".to_string(), format_expression)
+                ));
+            }
+            output.push_str(&format!(
+                "{}      INTO {}\n",
+                ind,
+                format_expression(&string.target)
+            ));
+            if let Some(pointer) = &string.pointer {
+                output.push_str(&format!(
+                    "{}      POINTER {}\n",
+                    ind,
+                    format_expression(pointer)
+                ));
+            }
+            format_overflow_handlers(output, &string.on_overflow, &string.not_on_overflow, indent);
+        }
+        Statement::Unstring(unstring) => {
+            output.push_str(&format!(
+                "{}[{}] UNSTRING {}\n",
+                ind,
+                index,
+                format_expression(&unstring.source)
+            ));
+            format_string_delimiters(output, &unstring.delimiters, indent);
+            for target in &unstring.targets {
+                output.push_str(&format!(
+                    "{}      INTO {}",
+                    ind,
+                    format_expression(&target.expression)
+                ));
+                if let Some(delimiter) = &target.delimiter_into {
+                    output.push_str(&format!(" DELIMITER IN {}", format_expression(delimiter)));
+                }
+                if let Some(count) = &target.count_into {
+                    output.push_str(&format!(" COUNT IN {}", format_expression(count)));
+                }
+                output.push('\n');
+            }
+            if let Some(pointer) = &unstring.pointer {
+                output.push_str(&format!(
+                    "{}      POINTER {}\n",
+                    ind,
+                    format_expression(pointer)
+                ));
+            }
+            if let Some(tallying) = &unstring.tallying {
+                output.push_str(&format!(
+                    "{}      TALLYING IN {}\n",
+                    ind,
+                    format_expression(tallying)
+                ));
+            }
+            format_overflow_handlers(
+                output,
+                &unstring.on_overflow,
+                &unstring.not_on_overflow,
+                indent,
+            );
+        }
+    }
+
+    fn format_varying(output: &mut String, varying: &PerformVarying, indent: &str) {
+        output.push_str(&format!(
+            "{indent}      varying: {} from {} by {} until {}\n",
+            format_expression(&varying.variable),
+            format_expression(&varying.from),
+            format_expression(&varying.by),
+            format_condition(&varying.condition)
+        ));
+    }
+
+    fn format_string_delimiters(
+        output: &mut String,
+        delimiters: &[StringDelimiter],
+        indent: usize,
+    ) {
+        for delimiter in delimiters {
+            output.push_str(&format!(
+                "{}      DELIMITED BY {}{}\n",
+                " ".repeat(indent),
+                if delimiter.all { "ALL " } else { "" },
+                format_expression(&delimiter.expression)
+            ));
+        }
+    }
+
+    fn format_overflow_handlers(
+        output: &mut String,
+        on: &[Statement],
+        not_on: &[Statement],
+        indent: usize,
+    ) {
+        format_block(output, "ON OVERFLOW", on, indent);
+        format_block(output, "NOT ON OVERFLOW", not_on, indent);
     }
 }
 
@@ -690,11 +957,21 @@ pub(crate) fn format_expression(expr: &Expression) -> String {
         } => match length {
             Some(length) => format!(
                 "{}({}:{})",
-                name,
+                match expr {
+                    Expression::RefMod { base, .. } => format_expression(base),
+                    _ => name.clone(),
+                },
                 format_expression(start),
                 format_expression(length)
             ),
-            None => format!("{}({}:)", name, format_expression(start)),
+            None => format!(
+                "{}({}:)",
+                match expr {
+                    Expression::RefMod { base, .. } => format_expression(base),
+                    _ => name.clone(),
+                },
+                format_expression(start)
+            ),
         },
         Expression::BinaryOp {
             left, op, right, ..
@@ -741,6 +1018,18 @@ pub(crate) fn format_unary_operator(op: &UnaryOperator) -> &'static str {
 
 pub(crate) fn format_condition(cond: &Condition) -> String {
     match cond {
+        Condition::ConditionName { name, indices, .. } => {
+            if indices.is_empty() {
+                name.clone()
+            } else {
+                let indices = indices
+                    .iter()
+                    .map(format_expression)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name}({indices})")
+            }
+        }
         Condition::Relation {
             left, op, right, ..
         } => {

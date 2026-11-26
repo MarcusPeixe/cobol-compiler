@@ -30,6 +30,15 @@ pub struct EnvironmentDivision {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigurationSection {
     pub span: Span,
+    pub source_computer: Option<ComputerDescription>,
+    pub object_computer: Option<ComputerDescription>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComputerDescription {
+    pub span: Span,
+    pub name: String,
+    pub clauses: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +56,7 @@ pub struct FileControl {
     pub organization: Option<String>,
     pub access_mode: Option<String>,
     pub record_key: Option<Expression>,
+    pub relative_key: Option<Expression>,
     pub alternate_keys: Vec<AlternateKey>,
     pub file_status: Option<Expression>,
 }
@@ -99,7 +109,22 @@ pub struct DataItem {
     pub value: Option<Literal>,
     pub occurs: Option<String>,
     pub indexed_by: Vec<String>,
+    pub redefines: Option<String>,
+    pub condition_names: Vec<ConditionName>,
     pub children: Vec<DataItem>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionName {
+    pub span: Span,
+    pub name: String,
+    pub values: Vec<ConditionValue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionValue {
+    pub first: Literal,
+    pub through: Option<Literal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +137,14 @@ pub enum Literal {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcedureDivision {
     pub span: Span,
+    pub paragraphs: Vec<Paragraph>,
+    pub sections: Vec<ProcedureSection>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcedureSection {
+    pub span: Span,
+    pub name: String,
     pub paragraphs: Vec<Paragraph>,
 }
 
@@ -135,6 +168,10 @@ pub enum Statement {
     Multiply(MultiplyStatement),
     Divide(DivideStatement),
     StopRun(Span),
+    /// `CONTINUE`: no operation.
+    Continue(Span),
+    /// `EXIT`: no operation; marks the end point of a paragraph.
+    Exit(Span),
     GoTo(GoToStatement),
     Paragraph(String, Span),
     Set(SetStatement),
@@ -147,6 +184,72 @@ pub enum Statement {
     Write(WriteStatement),
     Start(StartStatement),
     Initialize(InitializeStatement),
+    Call(CallStatement),
+    String(StringStatement),
+    Unstring(UnstringStatement),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallStatement {
+    pub span: Span,
+    pub program: Expression,
+    pub using: Vec<CallArgument>,
+    pub returning: Option<Expression>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallPassingMode {
+    Reference,
+    Content,
+    Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallArgument {
+    pub mode: CallPassingMode,
+    pub expression: Expression,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StringStatement {
+    pub span: Span,
+    pub sources: Vec<StringSource>,
+    pub target: Expression,
+    pub pointer: Option<Expression>,
+    pub on_overflow: Vec<Statement>,
+    pub not_on_overflow: Vec<Statement>,
+}
+
+/// Operands sharing one `DELIMITED BY` phrase; `delimiter` is `None` for `SIZE`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StringSource {
+    pub operands: Vec<Expression>,
+    pub delimiter: Option<Expression>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StringDelimiter {
+    pub all: bool,
+    pub expression: Expression,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnstringStatement {
+    pub span: Span,
+    pub source: Expression,
+    pub delimiters: Vec<StringDelimiter>,
+    pub targets: Vec<UnstringTarget>,
+    pub pointer: Option<Expression>,
+    pub tallying: Option<Expression>,
+    pub on_overflow: Vec<Statement>,
+    pub not_on_overflow: Vec<Statement>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnstringTarget {
+    pub expression: Expression,
+    pub delimiter_into: Option<Expression>,
+    pub count_into: Option<Expression>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +342,7 @@ pub struct InspectStatement {
 pub struct EvaluateStatement {
     pub span: Span,
     pub subject: Expression,
+    pub also_subjects: Vec<Expression>,
     pub whens: Vec<EvaluateWhen>,
 }
 
@@ -247,6 +351,7 @@ pub struct EvaluateStatement {
 pub struct EvaluateWhen {
     pub span: Span,
     pub choices: Vec<EvaluateChoice>,
+    pub also_choices: Vec<Vec<EvaluateChoice>>,
     pub other: bool,
     pub statements: Vec<Statement>,
 }
@@ -403,6 +508,7 @@ pub enum PerformStatement {
         first: String,
         last: String,
         span: Span,
+        control: Option<PerformControl>,
     },
     Times {
         times: Box<Expression>,
@@ -414,8 +520,15 @@ pub enum PerformStatement {
         paragraph: String,
         span: Span,
     },
-    Varying(PerformVarying),
+    Varying(Box<PerformVarying>),
     Inline(PerformInline),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PerformControl {
+    Times(Expression),
+    Until(Condition),
+    Varying(Box<PerformVarying>),
 }
 
 /// `PERFORM [paragraph] VARYING v FROM a BY b UNTIL cond [statements END-PERFORM]`.
@@ -427,7 +540,16 @@ pub struct PerformVarying {
     pub from: Expression,
     pub by: Expression,
     pub condition: Condition,
+    pub after: Vec<PerformAfter>,
     pub body: Vec<Statement>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerformAfter {
+    pub variable: Expression,
+    pub from: Expression,
+    pub by: Expression,
+    pub condition: Condition,
 }
 
 /// `PERFORM [n TIMES | UNTIL cond] statements END-PERFORM`.
@@ -467,6 +589,7 @@ pub enum Expression {
     /// Reference modification `name(start:length)`.
     RefMod {
         name: String,
+        base: Box<Expression>,
         start: Box<Expression>,
         length: Option<Box<Expression>>,
         span: Span,
@@ -512,6 +635,12 @@ pub enum UnaryOperator {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Condition {
+    /// A level-88 condition-name, optionally subscripted when it belongs to a table.
+    ConditionName {
+        name: String,
+        indices: Vec<Expression>,
+        span: Span,
+    },
     Relation {
         left: Expression,
         op: BinaryOperator,

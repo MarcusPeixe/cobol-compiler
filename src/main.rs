@@ -95,13 +95,17 @@ fn main() -> anyhow::Result<ExitCode> {
     }
 }
 
-fn run_compile(
+struct LexedSource {
+    map: SourceMap,
+    tokens: Vec<cobol_compiler::lexer::Token>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+fn lex_file(
     path: &Path,
     mut include: Vec<PathBuf>,
     debug_lines: bool,
-    output: Option<&Path>,
-    run: bool,
-) -> anyhow::Result<ExitCode> {
+) -> anyhow::Result<LexedSource> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let mut map = SourceMap::default();
@@ -120,6 +124,25 @@ fn run_compile(
         preprocess(&mut map, root, ReaderOptions { debug_lines }, &loader);
     let (tokens, lex_diagnostics) = lex(&logical);
     diagnostics.extend(lex_diagnostics);
+    Ok(LexedSource {
+        map,
+        tokens,
+        diagnostics,
+    })
+}
+
+fn run_compile(
+    path: &Path,
+    include: Vec<PathBuf>,
+    debug_lines: bool,
+    output: Option<&Path>,
+    run: bool,
+) -> anyhow::Result<ExitCode> {
+    let LexedSource {
+        map,
+        tokens,
+        mut diagnostics,
+    } = lex_file(path, include, debug_lines)?;
     let (program, parse_diagnostics) = parse(tokens);
     diagnostics.extend(parse_diagnostics);
     let (analyzed, semantic_diagnostics) = analyze(&program);
@@ -167,25 +190,12 @@ fn run_compile(
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_lex(path: &Path, mut include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<ExitCode> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut map = SourceMap::default();
-    let root = map.add_file(path.display().to_string(), text);
-
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    include.insert(0, dir.to_path_buf());
-    let loader = FsLoader {
-        search_dirs: include,
-    };
-
-    let (logical, mut diagnostics) =
-        preprocess(&mut map, root, ReaderOptions { debug_lines }, &loader);
-    let (tokens, lex_diagnostics) = lex(&logical);
-    diagnostics.extend(lex_diagnostics);
+fn run_lex(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<ExitCode> {
+    let LexedSource {
+        map,
+        tokens,
+        diagnostics,
+    } = lex_file(path, include, debug_lines)?;
 
     for token in &tokens {
         let (line, col) = map.line_col(token.span.file, token.span.start);
@@ -207,29 +217,12 @@ fn run_lex(path: &Path, mut include: Vec<PathBuf>, debug_lines: bool) -> anyhow:
     })
 }
 
-fn run_parse(
-    path: &Path,
-    mut include: Vec<PathBuf>,
-    debug_lines: bool,
-) -> anyhow::Result<ExitCode> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut map = SourceMap::default();
-    let root = map.add_file(path.display().to_string(), text);
-
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    include.insert(0, dir.to_path_buf());
-    let loader = FsLoader {
-        search_dirs: include,
-    };
-
-    let (logical, mut diagnostics) =
-        preprocess(&mut map, root, ReaderOptions { debug_lines }, &loader);
-    let (tokens, lex_diagnostics) = lex(&logical);
-    diagnostics.extend(lex_diagnostics);
+fn run_parse(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<ExitCode> {
+    let LexedSource {
+        map,
+        tokens,
+        mut diagnostics,
+    } = lex_file(path, include, debug_lines)?;
 
     let (program, parse_diagnostics) = parse(tokens);
     diagnostics.extend(parse_diagnostics);
@@ -251,29 +244,12 @@ fn print_ast(program: &cobol_compiler::parser::Program) {
     print!("{}", cobol_compiler::parser::format_program(program));
 }
 
-fn run_analyze(
-    path: &Path,
-    mut include: Vec<PathBuf>,
-    debug_lines: bool,
-) -> anyhow::Result<ExitCode> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut map = SourceMap::default();
-    let root = map.add_file(path.display().to_string(), text);
-
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    include.insert(0, dir.to_path_buf());
-    let loader = FsLoader {
-        search_dirs: include,
-    };
-
-    let (logical, mut diagnostics) =
-        preprocess(&mut map, root, ReaderOptions { debug_lines }, &loader);
-    let (tokens, lex_diagnostics) = lex(&logical);
-    diagnostics.extend(lex_diagnostics);
+fn run_analyze(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<ExitCode> {
+    let LexedSource {
+        map,
+        tokens,
+        mut diagnostics,
+    } = lex_file(path, include, debug_lines)?;
 
     let (program, parse_diagnostics) = parse(tokens);
     diagnostics.extend(parse_diagnostics);

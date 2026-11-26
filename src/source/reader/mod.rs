@@ -1,7 +1,7 @@
 //! Fixed-format reader (columns 1-6 sequence, 7 indicator, 8-72 code, 73-80 ignored).
 
 use super::{FileId, LogicalText, Origin, SourceMap, Span};
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, Severity};
 
 const INDICATOR_INDEX: usize = 6;
 const AREA_START: usize = 7;
@@ -66,6 +66,37 @@ pub fn read_fixed_format(
             }
         };
 
+        if !continuation && let Some(first) = area.iter().position(|(_, c)| !c.is_whitespace()) {
+            let column = area[first].0 + 1;
+            let text: String = area[first..].iter().map(|(_, c)| *c).collect();
+            let placement = area_placement(&text);
+            let misplaced = match placement {
+                Placement::AreaA => !(8..=11).contains(&column),
+                Placement::AreaB => column < 12,
+                Placement::Either => false,
+            };
+            if misplaced {
+                let expected = if placement == Placement::AreaA {
+                    "Area A (columns 8-11)"
+                } else {
+                    "Area B (columns 12-72)"
+                };
+                let at = base + area[first].0;
+                diagnostics.push(
+                    Diagnostic::new(
+                        Severity::Warning,
+                        "cobol::source::area_misplacement",
+                        format!("source line starts at column {column}; expected {expected}"),
+                    )
+                    .with_span(Span::new(
+                        file,
+                        at,
+                        at + area[first].1.len_utf8(),
+                    )),
+                );
+            }
+        }
+
         let mut content = area;
         if continuation {
             match (
@@ -127,6 +158,63 @@ pub fn read_fixed_format(
     }
 
     (out, diagnostics)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    AreaA,
+    AreaB,
+    /// Level numbers other than 01 and 77 may begin in either area.
+    Either,
+}
+
+fn area_placement(text: &str) -> Placement {
+    let text = text.trim();
+    let upper = text.to_ascii_uppercase();
+    if [
+        "IDENTIFICATION DIVISION",
+        "ENVIRONMENT DIVISION",
+        "DATA DIVISION",
+        "PROCEDURE DIVISION",
+        "END PROGRAM",
+        "PROGRAM-ID.",
+        "SOURCE-COMPUTER.",
+        "OBJECT-COMPUTER.",
+        "AUTHOR.",
+        "INSTALLATION.",
+        "DATE-WRITTEN.",
+        "DATE-COMPILED.",
+        "SECURITY.",
+        "REMARKS.",
+    ]
+    .iter()
+    .any(|header| upper.starts_with(header))
+        || upper.split_whitespace().nth(1) == Some("SECTION.")
+        || upper.starts_with("FD ")
+        || upper.starts_with("SD ")
+    {
+        return Placement::AreaA;
+    }
+
+    let first = text.split_whitespace().next().unwrap_or_default();
+    if matches!(first, "01" | "77") {
+        return Placement::AreaA;
+    }
+    if !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
+        return Placement::Either;
+    }
+    if !text.chars().any(char::is_whitespace)
+        && text.ends_with('.')
+        && !matches!(
+            upper.as_str(),
+            "EXIT." | "STOP." | "RUN." | "GOBACK." | "CONTINUE."
+        )
+        && !upper.starts_with("END-")
+    {
+        Placement::AreaA
+    } else {
+        Placement::AreaB
+    }
 }
 
 #[cfg(test)]

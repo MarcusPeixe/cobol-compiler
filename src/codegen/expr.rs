@@ -2,7 +2,7 @@
 
 use super::data::figurative_byte;
 use super::{Generator, expression_span, index_label};
-use crate::parser::{BinaryOperator, Condition, Expression, UnaryOperator};
+use crate::parser::{BinaryOperator, Condition, Expression, Literal, UnaryOperator};
 use crate::semantic::{DataType, ItemLayout, Resolved};
 use crate::source::Span;
 
@@ -344,6 +344,7 @@ impl<'a> Generator<'a> {
                 start,
                 length,
                 span,
+                ..
             } => self.gen_refmod(name, start, length.as_deref(), *span),
             Expression::FunctionCall {
                 name,
@@ -442,9 +443,10 @@ impl<'a> Generator<'a> {
         }
         let skip = self.new_label("skip");
         if class == Class::Edited {
-            self.edit_digits_size = self.edit_digits_size.max(info.digits);
+            let (pattern_text, digit_count) = super::wide::edit_shape(&info);
+            self.edit_digits_size = self.edit_digits_size.max(digit_count);
             self.pop("$a2");
-            let pattern = self.literal(info.pattern.as_bytes());
+            let pattern = self.literal(pattern_text.as_bytes());
             self.emit(format!("la $a1, {pattern}"));
             self.emit("jal rt_edit");
             return;
@@ -492,7 +494,73 @@ impl<'a> Generator<'a> {
                 right,
                 span,
             } => self.gen_relation(left, *op, right, label, jump_if, *span),
+            Condition::ConditionName {
+                name,
+                indices,
+                span,
+            } => match self.expand_condition_name(name, indices, *span) {
+                Some(expanded) => self.gen_cond(&expanded, label, jump_if),
+                None => self.unsupported(*span, &format!("condition-name {name}")),
+            },
         }
+    }
+
+    /// Rewrites a level-88 condition-name as relations on its conditional variable.
+    fn expand_condition_name(
+        &self,
+        name: &str,
+        indices: &[Expression],
+        span: Span,
+    ) -> Option<Condition> {
+        let mut words = name.split_whitespace();
+        let base = words.next()?.to_ascii_uppercase();
+        let requested: Vec<String> = words
+            .filter(|word| !word.eq_ignore_ascii_case("OF") && !word.eq_ignore_ascii_case("IN"))
+            .map(str::to_ascii_uppercase)
+            .collect();
+        let mut matches = self.condition_names.iter().filter(|definition| {
+            let mut declared = definition.qualifiers.iter();
+            definition.name == base
+                && requested
+                    .iter()
+                    .all(|wanted| declared.any(|qualifier| qualifier == wanted))
+        });
+        let definition = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        let variable_name = definition.qualifiers.join(" OF ");
+        let variable = if indices.is_empty() {
+            Expression::Identifier(variable_name, span)
+        } else {
+            Expression::Subscript {
+                name: variable_name,
+                indices: indices.to_vec(),
+                span,
+            }
+        };
+        let relation = |op, literal: &Literal| Condition::Relation {
+            left: variable.clone(),
+            op,
+            right: literal_expression(literal),
+            span,
+        };
+        definition
+            .values
+            .iter()
+            .map(|value| match &value.through {
+                None => relation(BinaryOperator::Equal, &value.first),
+                Some(last) => Condition::And {
+                    left: Box::new(relation(BinaryOperator::GreaterThanOrEqual, &value.first)),
+                    right: Box::new(relation(BinaryOperator::LessThanOrEqual, last)),
+                    span,
+                },
+            })
+            .reduce(|left, right| Condition::Or {
+                left: Box::new(left),
+                right: Box::new(right),
+                span,
+            })
     }
 
     fn gen_relation(
@@ -569,6 +637,16 @@ impl<'a> Generator<'a> {
             }
         };
         self.emit(format!("{branch} $t0, $v0, {label}"));
+    }
+}
+
+fn literal_expression(literal: &Literal) -> Expression {
+    match literal {
+        Literal::Numeric(value, span) => Expression::NumericLiteral(value.clone(), *span),
+        Literal::String(value, span) => Expression::StringLiteral(value.clone(), *span),
+        Literal::FigurativeConstant(value, span) => {
+            Expression::FigurativeConstant(value.clone(), *span)
+        }
     }
 }
 

@@ -10,6 +10,10 @@ ws:
 size_err: .word 0
 perf_sp: .word 0
 idx_WS_INDEX: .word 1
+search_all_low_1: .word 0
+search_all_high_2: .word 0
+search_all_low_8: .word 0
+search_all_high_9: .word 0
 perf_stack: .space 1024
 tmp_buf: .space 256
 fn_buf: .space 256
@@ -48,11 +52,16 @@ para_0_MAIN_PARA:
     li $v0, 4
     sw $v0, idx_WS_INDEX
     li $t0, 1
-    sw $t0, idx_WS_INDEX
-search_top_1:
-    lw $t0, idx_WS_INDEX
-    li $t1, 4
-    bgt $t0, $t1, search_at_end_2
+    sw $t0, search_all_low_1
+    li $t0, 4
+    sw $t0, search_all_high_2
+search_all_top_3:
+    lw $t0, search_all_low_1
+    lw $t1, search_all_high_2
+    bgt $t0, $t1, search_all_at_end_4
+    addu $t2, $t0, $t1
+    srl $t2, $t2, 1
+    sw $t2, idx_WS_INDEX
     lw $v0, idx_WS_INDEX
     addiu $v0, $v0, -1
     li $t0, 1
@@ -75,7 +84,40 @@ search_top_1:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_cmp
-    bnez $v0, search_next_4
+    beqz $v0, search_all_found_6
+    lw $v0, idx_WS_INDEX
+    addiu $v0, $v0, -1
+    li $t0, 1
+    mul $v0, $v0, $t0
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws
+    lw $t0, 0($sp)
+    addiu $sp, $sp, 4
+    addu $a0, $a0, $t0
+    li $a1, 1
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, lit_1
+    li $a1, 1
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_cmp
+    bltz $v0, search_all_less_5
+    lw $t0, idx_WS_INDEX
+    addiu $t0, $t0, -1
+    sw $t0, search_all_high_2
+    j search_all_top_3
+search_all_less_5:
+    lw $t0, idx_WS_INDEX
+    addiu $t0, $t0, 1
+    sw $t0, search_all_low_1
+    j search_all_top_3
+search_all_found_6:
     la $a0, lit_2
     li $v0, 4
     syscall
@@ -85,31 +127,26 @@ search_top_1:
     li $a0, 10
     li $v0, 11
     syscall
-    j search_end_3
-search_next_4:
-    lw $v0, idx_WS_INDEX
-    addiu $sp, $sp, -4
-    sw $v0, 0($sp)
-    li $v0, 1
-    lw $t0, 0($sp)
-    addiu $sp, $sp, 4
-    addu $v0, $t0, $v0
-    sw $v0, idx_WS_INDEX
-    j search_top_1
-search_at_end_2:
+    j search_all_end_7
+search_all_at_end_4:
     la $a0, lit_3
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-search_end_3:
+search_all_end_7:
     li $t0, 1
-    sw $t0, idx_WS_INDEX
-search_top_5:
-    lw $t0, idx_WS_INDEX
-    li $t1, 4
-    bgt $t0, $t1, search_at_end_6
+    sw $t0, search_all_low_8
+    li $t0, 4
+    sw $t0, search_all_high_9
+search_all_top_10:
+    lw $t0, search_all_low_8
+    lw $t1, search_all_high_9
+    bgt $t0, $t1, search_all_at_end_11
+    addu $t2, $t0, $t1
+    srl $t2, $t2, 1
+    sw $t2, idx_WS_INDEX
     lw $v0, idx_WS_INDEX
     addiu $v0, $v0, -1
     li $t0, 1
@@ -132,32 +169,55 @@ search_top_5:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_cmp
-    bnez $v0, search_next_8
+    beqz $v0, search_all_found_13
+    lw $v0, idx_WS_INDEX
+    addiu $v0, $v0, -1
+    li $t0, 1
+    mul $v0, $v0, $t0
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws
+    lw $t0, 0($sp)
+    addiu $sp, $sp, 4
+    addu $a0, $a0, $t0
+    li $a1, 1
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, lit_4
+    li $a1, 1
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_cmp
+    bltz $v0, search_all_less_12
+    lw $t0, idx_WS_INDEX
+    addiu $t0, $t0, -1
+    sw $t0, search_all_high_9
+    j search_all_top_10
+search_all_less_12:
+    lw $t0, idx_WS_INDEX
+    addiu $t0, $t0, 1
+    sw $t0, search_all_low_8
+    j search_all_top_10
+search_all_found_13:
     la $a0, lit_5
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j search_end_7
-search_next_8:
-    lw $v0, idx_WS_INDEX
-    addiu $sp, $sp, -4
-    sw $v0, 0($sp)
-    li $v0, 1
-    lw $t0, 0($sp)
-    addiu $sp, $sp, 4
-    addu $v0, $t0, $v0
-    sw $v0, idx_WS_INDEX
-    j search_top_5
-search_at_end_6:
+    j search_all_end_14
+search_all_at_end_11:
     la $a0, lit_6
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-search_end_7:
+search_all_end_14:
     li $v0, 10
     syscall
     li $v0, 10

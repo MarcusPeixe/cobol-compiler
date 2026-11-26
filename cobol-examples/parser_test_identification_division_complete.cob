@@ -6,3 +6,6 @@
        DATE-COMPILED. 2024-11-23.
        SECURITY. Secret.
        REMARKS. This is a test program.
+       PROCEDURE DIVISION.
+       MAIN.
+           STOP RUN.

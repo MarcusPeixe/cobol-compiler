@@ -1,2 +1,5 @@
        IDENTIFICATION DIVISION.
        PROGRAM-ID. HELLO.
+       PROCEDURE DIVISION.
+       MAIN.
+           STOP RUN.

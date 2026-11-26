@@ -4,8 +4,47 @@ use super::data::encode_numeric;
 use super::expr::{Class, Place, class_of, name_and_indices};
 use super::{Generator, expression_span};
 use crate::parser::{BinaryOperator, Expression, UnaryOperator};
+use crate::semantic::PictureInfo;
 use crate::source::Span;
 
+pub(super) fn edit_shape(info: &PictureInfo) -> (String, usize) {
+    let mut counts = [0usize; 3];
+    for symbol in info.pattern.chars() {
+        match symbol {
+            '$' => counts[0] += 1,
+            '+' => counts[1] += 1,
+            '-' => counts[2] += 1,
+            _ => {}
+        }
+    }
+    let mut seen = [0usize; 3];
+    let pattern = info
+        .pattern
+        .chars()
+        .map(|symbol| {
+            let slot = match symbol {
+                '$' => Some(0),
+                '+' => Some(1),
+                '-' => Some(2),
+                _ => None,
+            };
+            if let Some(slot) = slot {
+                seen[slot] += 1;
+                if counts[slot] > 1 && seen[slot] > 1 {
+                    return 'Z';
+                }
+            }
+            symbol
+        })
+        .collect();
+    let extra = counts
+        .into_iter()
+        .map(|count| count.saturating_sub(1))
+        .sum::<usize>();
+    (pattern, info.digits + extra)
+}
+
+#[derive(Clone)]
 struct RationalValue {
     numerator: String,
     numerator_size: usize,
@@ -33,6 +72,14 @@ fn literal_number(expression: &Expression) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn integer_exponent(expression: &Expression) -> Option<i32> {
+    let value = literal_number(expression)?;
+    if value.contains('.') {
+        return None;
+    }
+    value.parse().ok()
 }
 
 impl Generator<'_> {
@@ -63,6 +110,17 @@ impl Generator<'_> {
                     ),
                     BinaryOperator::Multiply => (ln.saturating_add(rn), ld.saturating_add(rd)),
                     BinaryOperator::Divide => (ln.saturating_add(rd), ld.saturating_add(rn)),
+                    BinaryOperator::Power => {
+                        let exponent = integer_exponent(right)?;
+                        let magnitude = exponent.unsigned_abs() as usize;
+                        if magnitude == 0 {
+                            (1, 1)
+                        } else if exponent < 0 {
+                            (ld.saturating_mul(magnitude), ln.saturating_mul(magnitude))
+                        } else {
+                            (ln.saturating_mul(magnitude), ld.saturating_mul(magnitude))
+                        }
+                    }
                     _ => return None,
                 };
                 Some((numerator, denominator, lw || rw))
@@ -173,6 +231,50 @@ impl Generator<'_> {
         else {
             return None;
         };
+        if *op == BinaryOperator::Power {
+            let exponent = integer_exponent(right)?;
+            let magnitude = exponent.unsigned_abs() as usize;
+            let base = self.rational_expression(left, allocation, done)?;
+            if magnitude == 0 {
+                let one = self.literal(b"1");
+                let numerator = self.new_word("wide_power_one");
+                self.emit(format!("la $t0, {one}"));
+                self.emit(format!("sw $t0, {numerator}"));
+                let denominator = self.new_word("wide_power_denominator");
+                self.emit(format!("la $t0, {one}"));
+                self.emit(format!("sw $t0, {denominator}"));
+                return Some(RationalValue {
+                    numerator,
+                    numerator_size: 1,
+                    denominator,
+                    denominator_size: 1,
+                });
+            }
+            let mut value = base.clone();
+            for _ in 1..magnitude {
+                value.numerator = self.rational_product(
+                    &value.numerator,
+                    value.numerator_size,
+                    &base.numerator,
+                    base.numerator_size,
+                    allocation,
+                );
+                value.numerator_size += base.numerator_size;
+                value.denominator = self.rational_product(
+                    &value.denominator,
+                    value.denominator_size,
+                    &base.denominator,
+                    base.denominator_size,
+                    allocation,
+                );
+                value.denominator_size += base.denominator_size;
+            }
+            if exponent < 0 {
+                std::mem::swap(&mut value.numerator, &mut value.denominator);
+                std::mem::swap(&mut value.numerator_size, &mut value.denominator_size);
+            }
+            return Some(value);
+        }
         let left = self.rational_expression(left, allocation, done)?;
         let right = self.rational_expression(right, allocation, done)?;
         if *op == BinaryOperator::Divide {
@@ -967,14 +1069,15 @@ impl Generator<'_> {
         let Some(info) = item.item().picture.clone() else {
             return false;
         };
-        if info.digits == 0 {
+        let (pattern_text, digit_count) = edit_shape(&info);
+        if digit_count == 0 {
             self.unsupported(
                 expression_span(target),
                 "numeric editing without digit positions",
             );
             return true;
         }
-        self.edit_digits_size = self.edit_digits_size.max(info.digits);
+        self.edit_digits_size = self.edit_digits_size.max(digit_count);
         self.needs_wide = true;
         let Some((source_size, source_scale)) = self.wide_operand(source) else {
             return true;
@@ -992,7 +1095,7 @@ impl Generator<'_> {
         self.emit("lw $a0, 0($sp)");
         self.emit(format!("li $a1, {source_size}"));
         self.emit("la $a2, ed_digits");
-        self.emit(format!("li $a3, {}", info.digits));
+        self.emit(format!("li $a3, {digit_count}"));
         self.emit("addiu $sp, $sp, -12");
         self.emit(format!("li $t0, {source_scale}"));
         self.emit("sw $t0, 0($sp)");
@@ -1005,7 +1108,7 @@ impl Generator<'_> {
         self.emit("lw $a0, 4($sp)");
         self.emit("addiu $sp, $sp, 8");
         self.emit("la $t4, ed_digits");
-        self.emit(format!("li $t1, {}", info.digits - 1));
+        self.emit(format!("li $t1, {}", digit_count - 1));
         self.emit("addu $t1, $t4, $t1");
         self.emit("lbu $t0, 0($t1)");
         self.emit("sltiu $t9, $t0, 0x70");
@@ -1017,7 +1120,7 @@ impl Generator<'_> {
         self.label(&positive);
         let convert = self.new_label("wide_edit_convert");
         self.emit("move $t1, $t4");
-        self.emit(format!("li $t2, {}", info.digits));
+        self.emit(format!("li $t2, {digit_count}"));
         self.label(&convert);
         self.emit("lbu $t0, 0($t1)");
         self.emit("addiu $t0, $t0, -48");
@@ -1025,9 +1128,131 @@ impl Generator<'_> {
         self.emit("addiu $t1, $t1, 1");
         self.emit("addiu $t2, $t2, -1");
         self.emit(format!("bnez $t2, {convert}"));
-        let pattern = self.literal(info.pattern.as_bytes());
+        let pattern = self.literal(pattern_text.as_bytes());
         self.emit(format!("la $a1, {pattern}"));
         self.emit("jal rt_edit_walk");
+        true
+    }
+
+    pub(super) fn move_text_to_numeric(
+        &mut self,
+        source: &Expression,
+        target: &Expression,
+    ) -> bool {
+        if self.kind(source) != super::expr::Kind::Text {
+            return false;
+        }
+        self.move_bytes_to_numeric(target, |this| this.gen_text(source))
+    }
+
+    /// Moves the text that `load_source` leaves in `$a0`/`$a1` to a numeric
+    /// DISPLAY or numeric-edited `target`. Returns false when the target
+    /// is not such an item.
+    pub(super) fn move_bytes_to_numeric(
+        &mut self,
+        target: &Expression,
+        load_source: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let Some((name, indices)) = name_and_indices(target) else {
+            return false;
+        };
+        let Some(Place::Item(item)) = self.place(name) else {
+            return false;
+        };
+        let class = class_of(item.item());
+        if !matches!(class, Class::Plain | Class::Edited) {
+            return false;
+        }
+        let Some(info) = item.item().picture.clone() else {
+            return false;
+        };
+        let (pattern_text, digit_count) = edit_shape(&info);
+        if class == Class::Edited && digit_count == 0 {
+            self.unsupported(
+                expression_span(target),
+                "numeric editing without digit positions",
+            );
+            return true;
+        }
+        self.needs_wide = true;
+        if class == Class::Edited {
+            self.edit_digits_size = self.edit_digits_size.max(digit_count);
+        }
+        self.emit("addiu $sp, $sp, -20");
+        if self
+            .gen_addr(name, indices, expression_span(target))
+            .is_none()
+        {
+            self.emit("addiu $sp, $sp, 20");
+            return true;
+        }
+        self.emit("sw $a0, 0($sp)");
+        if !load_source(self) {
+            self.emit("addiu $sp, $sp, 20");
+            return true;
+        }
+        self.emit("sw $a0, 4($sp)");
+        self.emit("sw $a1, 8($sp)");
+        self.emit("la $a2, tmp_buf");
+        self.emit("jal rt_wide_parse");
+        self.emit("sw $a1, 12($sp)");
+        self.emit("sw $v0, 16($sp)");
+
+        if class == Class::Plain {
+            self.emit("la $a0, tmp_buf");
+            self.emit("lw $a1, 12($sp)");
+            self.emit("lw $a2, 0($sp)");
+            self.emit(format!("li $a3, {}", info.size));
+            self.emit("addiu $sp, $sp, -12");
+            self.emit("lw $t0, 28($sp)");
+            self.emit("sw $t0, 0($sp)");
+            self.emit(format!("li $t0, {}", info.scale));
+            self.emit("sw $t0, 4($sp)");
+            self.emit(format!("li $t0, {}", u8::from(info.signed)));
+            self.emit("sw $t0, 8($sp)");
+            self.emit("jal rt_wide_move");
+            self.emit("addiu $sp, $sp, 12");
+        } else {
+            self.emit("la $a0, tmp_buf");
+            self.emit("lw $a1, 12($sp)");
+            self.emit("la $a2, ed_digits");
+            self.emit(format!("li $a3, {digit_count}"));
+            self.emit("addiu $sp, $sp, -12");
+            self.emit("lw $t0, 28($sp)");
+            self.emit("sw $t0, 0($sp)");
+            self.emit(format!("li $t0, {}", info.scale));
+            self.emit("sw $t0, 4($sp)");
+            self.emit("li $t0, 1");
+            self.emit("sw $t0, 8($sp)");
+            self.emit("jal rt_wide_move");
+            self.emit("addiu $sp, $sp, 12");
+            self.emit("la $t4, ed_digits");
+            self.emit(format!("li $t1, {}", digit_count - 1));
+            self.emit("addu $t1, $t4, $t1");
+            self.emit("lbu $t0, 0($t1)");
+            self.emit("sltiu $t9, $t0, 0x70");
+            self.emit("xori $t9, $t9, 1");
+            let positive = self.new_label("text_edit_positive");
+            self.emit(format!("beqz $t9, {positive}"));
+            self.emit("addiu $t0, $t0, -0x40");
+            self.emit("sb $t0, 0($t1)");
+            self.label(&positive);
+            let convert = self.new_label("text_edit_convert");
+            self.emit("move $t1, $t4");
+            self.emit(format!("li $t2, {digit_count}"));
+            self.label(&convert);
+            self.emit("lbu $t0, 0($t1)");
+            self.emit("addiu $t0, $t0, -48");
+            self.emit("sb $t0, 0($t1)");
+            self.emit("addiu $t1, $t1, 1");
+            self.emit("addiu $t2, $t2, -1");
+            self.emit(format!("bnez $t2, {convert}"));
+            self.emit("lw $a0, 0($sp)");
+            let pattern = self.literal(pattern_text.as_bytes());
+            self.emit(format!("la $a1, {pattern}"));
+            self.emit("jal rt_edit_walk");
+        }
+        self.emit("addiu $sp, $sp, 20");
         true
     }
 
@@ -1613,6 +1838,79 @@ rt_wide_increment_zero_loop:
     addiu $t0, $t0, 1
     j rt_wide_increment_zero_loop
 rt_wide_increment_return:
+    jr $ra
+
+# Parse a text value into tmp_buf. Returns its digit length and decimal scale.
+rt_wide_parse:
+    addiu $sp, $sp, -36
+    sw $s0, 0($sp)
+    sw $s1, 4($sp)
+    sw $s2, 8($sp)
+    sw $s3, 12($sp)
+    sw $s4, 16($sp)
+    sw $s5, 20($sp)
+    sw $s6, 24($sp)
+    sw $s7, 28($sp)
+    sw $ra, 32($sp)
+    move $s0, $a0
+    move $s1, $a1
+    move $s2, $a2
+    move $s3, $zero
+    move $s4, $zero
+    move $s5, $zero
+    move $s6, $zero
+rt_wide_parse_loop:
+    beqz $s1, rt_wide_parse_end
+    lbu $t0, 0($s0)
+    addiu $s0, $s0, 1
+    addiu $s1, $s1, -1
+    li $t1, 45
+    bne $t0, $t1, rt_wide_parse_plus
+    li $s3, 1
+    j rt_wide_parse_loop
+rt_wide_parse_plus:
+    li $t1, 43
+    beq $t0, $t1, rt_wide_parse_loop
+    li $t1, 46
+    bne $t0, $t1, rt_wide_parse_digit
+    li $s4, 1
+    j rt_wide_parse_loop
+rt_wide_parse_digit:
+    addiu $t1, $t0, -48
+    sltiu $t1, $t1, 10
+    beqz $t1, rt_wide_parse_loop
+    sb $t0, 0($s2)
+    addiu $s2, $s2, 1
+    addiu $s6, $s6, 1
+    beqz $s4, rt_wide_parse_loop
+    addiu $s5, $s5, 1
+    j rt_wide_parse_loop
+rt_wide_parse_end:
+    bnez $s6, rt_wide_parse_sign
+    li $t0, 48
+    sb $t0, 0($s2)
+    addiu $s6, $s6, 1
+    move $s2, $a2
+    addiu $s2, $s2, 1
+rt_wide_parse_sign:
+    beqz $s3, rt_wide_parse_return
+    lbu $t0, -1($s2)
+    addiu $t0, $t0, 0x40
+    sb $t0, -1($s2)
+rt_wide_parse_return:
+    move $a0, $a2
+    move $a1, $s6
+    move $v0, $s5
+    lw $s0, 0($sp)
+    lw $s1, 4($sp)
+    lw $s2, 8($sp)
+    lw $s3, 12($sp)
+    lw $s4, 16($sp)
+    lw $s5, 20($sp)
+    lw $s6, 24($sp)
+    lw $s7, 28($sp)
+    lw $ra, 32($sp)
+    addiu $sp, $sp, 36
     jr $ra
 
 # Read a numeric line and align its DISPLAY digits into the target.

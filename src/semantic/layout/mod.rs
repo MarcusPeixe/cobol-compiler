@@ -279,30 +279,41 @@ pub fn compute_layout(data_division: Option<&DataDivision>) -> StorageLayout {
         }
     }
     if let Some(section) = &data_division.working_storage_section {
-        let mut offset = 0;
-        for item in &section.data_items {
-            let item_layout = layout_item(item, offset);
-            offset += item_layout.size;
-            layout.working_storage.push(item_layout);
-        }
-        layout.working_storage_size = offset;
+        let (items, size) = layout_items(&section.data_items, 0);
+        layout.working_storage = items;
+        layout.working_storage_size = size;
     }
     layout
 }
 
+fn layout_items(items: &[DataItem], start: usize) -> (Vec<ItemLayout>, usize) {
+    let mut layouts = Vec::new();
+    let mut end = start;
+    for item in items {
+        let offset = item
+            .redefines
+            .as_ref()
+            .and_then(|name| {
+                layouts
+                    .iter()
+                    .find(|layout: &&ItemLayout| layout.name.eq_ignore_ascii_case(name))
+                    .map(|layout| layout.offset)
+            })
+            .unwrap_or(end);
+        let layout = layout_item(item, offset);
+        end = end.max(offset + layout.size);
+        layouts.push(layout);
+    }
+    (layouts, end)
+}
+
 fn layout_item(item: &DataItem, offset: usize) -> ItemLayout {
     let picture = item.picture.as_deref().and_then(picture_info);
-    let mut children = Vec::new();
-    let mut child_offset = offset;
-    for child in &item.children {
-        let child_layout = layout_item(child, child_offset);
-        child_offset += child_layout.size;
-        children.push(child_layout);
-    }
+    let (children, child_end) = layout_items(&item.children, offset);
     let element_size = if children.is_empty() {
         picture.as_ref().map_or(0, |info| info.size)
     } else {
-        child_offset - offset
+        child_end - offset
     };
     let occurs = item
         .occurs

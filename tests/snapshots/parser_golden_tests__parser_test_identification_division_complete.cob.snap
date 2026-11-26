@@ -1,6 +1,5 @@
 ---
 source: tests/parser_golden_tests.rs
-assertion_line: 107
 expression: actual
 ---
 Program
@@ -12,5 +11,8 @@ Program
     date_compiled: 2024-11-23
     security: Secret
     remarks: This is a test program
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] STOP RUN
 
 DIAGNOSTICS:

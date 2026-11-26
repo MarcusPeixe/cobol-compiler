@@ -12,7 +12,7 @@ A COBOL compiler written in Rust, built in phases. The language specification is
 | Code generation (MIPS for MARS) | In progress |
 
 The pipeline is: fixed-format source reader -> `COPY` expansion -> lexer -> parser -> semantic analysis -> MIPS code generation.
-Code generation covers `prog001`–`prog003`; file I/O, `SEARCH`, `INSPECT` and `INITIALIZE` are not yet supported.
+Code generation translates the analyzed AST directly to MIPS for MARS; there is no intermediate representation. The implementation is a substantial COBOL subset, not a complete COBOL compiler. Current support and remaining work are tracked in [STATUS.md](STATUS.md) and [AGENTS.md](AGENTS.md).
 
 Compile and run a program (inside `nix develop`):
 
@@ -35,6 +35,7 @@ nix develop
 cargo run -- lex <FILE> [-I <DIR>]... [--debug-lines]
 cargo run -- parse <FILE> [-I <DIR>]... [--debug-lines]
 cargo run -- analyze <FILE> [-I <DIR>]... [--debug-lines]
+cargo run -- compile <FILE> [-I <DIR>]... [--debug-lines] [-o <FILE>] [--run]
 ```
 
 | Option | Description |
@@ -47,6 +48,7 @@ The subcommands are:
 - `lex`: preprocesses and tokenizes a fixed-format source file, printing one token per line.
 - `parse`: parses the source and prints a complete pretty-printed AST.
 - `analyze`: parses the source and prints the AST, symbol table, and diagnostics.
+- `compile`: runs parsing and semantic analysis, generates MARS MIPS assembly, and writes it to stdout or `-o`. Use `--run` to execute it with `Mars nc`.
 
 Try the lexer on the included example:
 
@@ -65,7 +67,7 @@ Compiler diagnostics are shown on stderr with the offending source highlighted. 
 
 ## Parser
 
-The parser builds a complete AST containing all divisions, sections, fields, paragraphs, and statements, including empty nodes. It supports the implemented phase syntax, including `PERFORM ... UNTIL`, `COMPUTE` expressions, intrinsic `FUNCTION` calls, and abbreviated relational conditions.
+The parser builds an AST for the supported divisions, sections, data declarations, paragraphs, and statements, including empty structural nodes. Its supported syntax includes arithmetic, `PERFORM` forms (including `THRU`, `TIMES`, `UNTIL`, `VARYING ... AFTER`), `COMPUTE`, intrinsic `FUNCTION` calls, qualified names, table access and reference modification, procedure sections, level-88 condition names, `REDEFINES`, file clauses and I/O, `SEARCH`, `INSPECT`, `EVALUATE` (with `ALSO`), `STRING`, `UNSTRING`, `CALL`, `CONTINUE`/`EXIT`, and error recovery. See [AGENTS.md](AGENTS.md) for precise support boundaries.
 
 Golden tests use [insta](https://insta.rs/) snapshots in `tests/parser_golden_tests.rs`. Test source programs follow the `parser_test_*.cob` naming convention in `cobol-examples/`.
 
@@ -82,9 +84,15 @@ Golden tests use [insta](https://insta.rs/) snapshots in `tests/parser_golden_te
 - Type inference
 - Numeric operations
 
+Additional validation covers table subscript shape and constant bounds, file record/key and `READ ... INTO` compatibility, and operand categories for `INSPECT` and `SET`.
+
 The output includes the original AST and a symbol-table summary. Semantic diagnostics use the shared source-spanned diagnostic system, and analysis continues after errors.
 
 Semantic golden tests use [insta](https://insta.rs/) snapshots in `tests/semantic_golden_tests.rs`. Focused fixtures use the `semantic_test_*.cob` naming convention in `cobol-examples/`.
+
+## Code generation
+
+The backend emits MIPS assembly for the MARS simulator. Working storage is represented in DISPLAY format, and the generator walks the analyzed AST directly rather than lowering to an IR. It supports the tested arithmetic (including wide DISPLAY numbers), control flow (paragraphs, sections, condition names), table operations, `SEARCH`/`SEARCH ALL`, `INSPECT`, `STRING`/`UNSTRING`, initialization, numeric editing, and sequential, indexed, and relative file operations described in [AGENTS.md](AGENTS.md). `CALL` is not generated; see [STATUS.md](STATUS.md) for the remaining limitations.
 
 ## Source format
 
@@ -94,12 +102,15 @@ Source files must be in COBOL fixed format:
 | --- | --- |
 | 1-6 | Sequence numbers (ignored) |
 | 7 | Indicator: `*` or `/` comment, `-` continuation, `D` debug line |
-| 8-72 | Code |
+| 8-11 | Area A: divisions, sections, paragraphs, and selected data entries |
+| 12-72 | Area B: statements, clauses, and subordinate data entries |
 | 73+ | Ignored |
 
-`COPY name.` is expanded before lexing. `COPY ... REPLACING` is not supported yet.
+Misplaced Area A/Area B lines produce source warnings. `COPY name.` is expanded before lexing; nested copybooks are supported, but `COPY ... REPLACING` is not.
 
-Report sources are in `typst-src/`, and compiled PDF reports are in `documents/`. The separate `misc/example.typ` file is a Typst example, not a report source. `typst` is not available in the local Nix shell, so reports must be compiled in an environment that provides it.
+`VALUE` clauses are optional, matching normal COBOL usage; the supplied project PDF describes them as mandatory for elementary items.
+
+Report sources are in `typst-src/`, and compiled PDF reports are in `documents/`. The separate `misc/example.typ` file is a Typst example, not a report source. The Nix development shell includes `typst`.
 
 Project rules and decisions live in [AGENTS.md](AGENTS.md), while the current phase state and next steps live in [STATUS.md](STATUS.md).
 

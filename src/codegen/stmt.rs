@@ -59,6 +59,12 @@ pub(super) fn nested_statements(statement: &Statement) -> Vec<&[Statement]> {
             lists.extend(node.handlers.not_invalid_key.as_deref());
             lists
         }
+        Statement::String(node) => {
+            vec![node.on_overflow.as_slice(), node.not_on_overflow.as_slice()]
+        }
+        Statement::Unstring(node) => {
+            vec![node.on_overflow.as_slice(), node.not_on_overflow.as_slice()]
+        }
         _ => Vec::new(),
     }
 }
@@ -106,6 +112,7 @@ impl Generator<'_> {
                 self.emit("li $v0, 10");
                 self.emit("syscall");
             }
+            Statement::Continue(_) | Statement::Exit(_) => {}
             Statement::Accept(node) => self.accept(node),
             Statement::Compute(node) => {
                 self.arithmetic(&[], |this| this.assign(&node.target, &node.expression));
@@ -118,8 +125,11 @@ impl Generator<'_> {
             Statement::Perform(node) => self.perform_statement(node),
             Statement::GoTo(node) => {
                 let name = node.target.to_ascii_uppercase();
-                match self.paragraphs.get(&name) {
-                    Some(&number) => self.emit(format!("j {}", para_label(number, &name))),
+                match self.procedure_range(&name) {
+                    Some((number, _)) => {
+                        let label = para_label(number, &self.paragraph_names[number]);
+                        self.emit(format!("j {label}"));
+                    }
                     None => self.unsupported(node.span, &format!("GO TO unknown paragraph {name}")),
                 }
             }
@@ -134,6 +144,9 @@ impl Generator<'_> {
             Statement::Write(node) => self.write(node),
             Statement::Start(node) => self.start_indexed(node),
             Statement::Initialize(node) => self.initialize(node),
+            Statement::Call(node) => self.unsupported(node.span, "CALL"),
+            Statement::String(node) => self.string(node),
+            Statement::Unstring(node) => self.unstring(node),
         }
     }
 
@@ -204,7 +217,7 @@ impl Generator<'_> {
 
     /// The storage class of an assignment target: `Some(None)` for an index
     /// name, `None` when the target cannot be resolved.
-    fn target_class(&self, target: &Expression) -> Option<Option<Class>> {
+    pub(super) fn target_class(&self, target: &Expression) -> Option<Option<Class>> {
         if matches!(target, Expression::RefMod { .. }) {
             return Some(Some(Class::Text));
         }
@@ -227,6 +240,9 @@ impl Generator<'_> {
             return;
         };
         if class != Some(Class::Text) {
+            if self.move_text_to_numeric(source, target) {
+                return;
+            }
             if self.move_wide_edited(source, target) {
                 return;
             }
@@ -533,8 +549,8 @@ impl Generator<'_> {
             self.unsupported(node.span, "SEARCH ALL with VARYING");
             return;
         }
-        let Expression::Identifier(name, _) = &node.table else {
-            self.unsupported(node.span, "SEARCH of a subscripted table");
+        let Some((name, _)) = name_and_indices(&node.table) else {
+            self.unsupported(node.span, "SEARCH table");
             return;
         };
         let Some(Place::Item(resolved)) = self.place(name) else {
@@ -557,8 +573,8 @@ impl Generator<'_> {
         };
         let index_expr = Expression::Identifier(index.clone(), node.span);
         if node.all {
-            self.emit("li $t0, 1");
-            self.emit(format!("sw $t0, {}", index_label(&index)));
+            self.search_all(node, &path, &index, count);
+            return;
         }
         let top = self.new_label("search_top");
         let at_end = self.new_label("search_at_end");
@@ -595,6 +611,96 @@ impl Generator<'_> {
         self.label(&end);
     }
 
+    fn search_all(
+        &mut self,
+        node: &SearchStatement,
+        table_path: &[String],
+        index: &str,
+        count: usize,
+    ) {
+        let [when] = node.whens.as_slice() else {
+            self.unsupported(node.span, "SEARCH ALL requires exactly one WHEN condition");
+            return;
+        };
+        let Condition::Relation {
+            left,
+            op: BinaryOperator::Equal,
+            right,
+            ..
+        } = &when.condition
+        else {
+            self.unsupported(node.span, "SEARCH ALL requires an equality condition");
+            return;
+        };
+        let left_is_key = self.search_key_in_table(left, table_path);
+        let right_is_key = self.search_key_in_table(right, table_path);
+        let (key, search_value) = match (left_is_key, right_is_key) {
+            (true, false) => (left, right),
+            (false, true) => (right, left),
+            _ => {
+                self.unsupported(node.span, "SEARCH ALL equality must compare a table item");
+                return;
+            }
+        };
+
+        let low = self.new_word("search_all_low");
+        let high = self.new_word("search_all_high");
+        self.emit("li $t0, 1");
+        self.emit(format!("sw $t0, {low}"));
+        self.emit(format!("li $t0, {count}"));
+        self.emit(format!("sw $t0, {high}"));
+        let top = self.new_label("search_all_top");
+        let at_end = self.new_label("search_all_at_end");
+        let less = self.new_label("search_all_less");
+        let found = self.new_label("search_all_found");
+        let end = self.new_label("search_all_end");
+        self.label(&top);
+        self.emit(format!("lw $t0, {low}"));
+        self.emit(format!("lw $t1, {high}"));
+        self.emit(format!("bgt $t0, $t1, {at_end}"));
+        self.emit("addu $t2, $t0, $t1");
+        self.emit("srl $t2, $t2, 1");
+        self.emit(format!("sw $t2, {}", index_label(index)));
+        self.gen_cond(&when.condition, &found, true);
+        self.gen_cond(
+            &relation(key, BinaryOperator::LessThan, search_value),
+            &less,
+            true,
+        );
+        self.emit(format!("lw $t0, {}", index_label(index)));
+        self.emit("addiu $t0, $t0, -1");
+        self.emit(format!("sw $t0, {high}"));
+        self.emit(format!("j {top}"));
+        self.label(&less);
+        self.emit(format!("lw $t0, {}", index_label(index)));
+        self.emit("addiu $t0, $t0, 1");
+        self.emit(format!("sw $t0, {low}"));
+        self.emit(format!("j {top}"));
+        self.label(&found);
+        self.statements(&when.statements);
+        self.emit(format!("j {end}"));
+        self.label(&at_end);
+        if let Some(statements) = &node.at_end {
+            self.statements(statements);
+        }
+        self.label(&end);
+    }
+
+    fn search_key_in_table(&self, expression: &Expression, table_path: &[String]) -> bool {
+        let Some((name, _)) = name_and_indices(expression) else {
+            return false;
+        };
+        let Some(resolved) = self.layout.resolve(name) else {
+            return false;
+        };
+        resolved.path.len() > table_path.len()
+            && resolved
+                .path
+                .iter()
+                .zip(table_path)
+                .all(|(item, table)| item.name.eq_ignore_ascii_case(table))
+    }
+
     fn if_statement(&mut self, node: &IfStatement) {
         let otherwise = self.new_label("else");
         self.gen_cond(&node.condition, &otherwise, false);
@@ -614,7 +720,9 @@ impl Generator<'_> {
     fn perform_statement(&mut self, node: &PerformStatement) {
         match node {
             PerformStatement::ProcedureName(name, span) => self.perform(name, name, *span),
-            PerformStatement::Thru { first, last, span } => self.perform(first, last, *span),
+            PerformStatement::Thru {
+                first, last, span, ..
+            } => self.perform(first, last, *span),
             PerformStatement::Times {
                 times,
                 paragraph,
@@ -679,40 +787,21 @@ impl Generator<'_> {
 
     fn evaluate(&mut self, node: &EvaluateStatement) {
         let end = self.new_label("eval_end");
-        let subject_false = matches!(
-            &node.subject,
-            Expression::FigurativeConstant(word, _) if word == "FALSE"
-        );
+        let subjects: Vec<&Expression> = std::iter::once(&node.subject)
+            .chain(&node.also_subjects)
+            .collect();
         for when in &node.whens {
             let body = self.new_label("when");
             let next = self.new_label("when_next");
-            for choice in &when.choices {
-                match choice {
-                    EvaluateChoice::Any => self.emit(format!("j {body}")),
-                    EvaluateChoice::Condition(condition) => {
-                        self.gen_cond(condition, &body, !subject_false);
-                    }
-                    EvaluateChoice::Value(value) => {
-                        let condition = relation(&node.subject, BinaryOperator::Equal, value);
-                        self.gen_cond(&condition, &body, true);
-                    }
-                    EvaluateChoice::Range(low, high) => {
-                        let condition = Condition::And {
-                            left: Box::new(relation(
-                                &node.subject,
-                                BinaryOperator::GreaterThanOrEqual,
-                                low,
-                            )),
-                            right: Box::new(relation(
-                                &node.subject,
-                                BinaryOperator::LessThanOrEqual,
-                                high,
-                            )),
-                            span: node.span,
-                        };
-                        self.gen_cond(&condition, &body, true);
-                    }
+            for (row, choice) in when.choices.iter().enumerate() {
+                let columns =
+                    std::iter::once(choice).chain(when.also_choices.get(row).into_iter().flatten());
+                let row_failed = self.new_label("when_row_failed");
+                for (subject, choice) in subjects.iter().zip(columns) {
+                    self.evaluate_column(subject, choice, &row_failed, node.span);
                 }
+                self.emit(format!("j {body}"));
+                self.label(&row_failed);
             }
             if !when.other {
                 self.emit(format!("j {next}"));
@@ -723,5 +812,37 @@ impl Generator<'_> {
             self.label(&next);
         }
         self.label(&end);
+    }
+
+    /// Jumps to `failed` unless `choice` matches `subject`.
+    fn evaluate_column(
+        &mut self,
+        subject: &Expression,
+        choice: &EvaluateChoice,
+        failed: &str,
+        span: Span,
+    ) {
+        let subject_false = matches!(
+            subject,
+            Expression::FigurativeConstant(word, _) if word == "FALSE"
+        );
+        match choice {
+            EvaluateChoice::Any => {}
+            EvaluateChoice::Condition(condition) => {
+                self.gen_cond(condition, failed, subject_false);
+            }
+            EvaluateChoice::Value(value) => {
+                let condition = relation(subject, BinaryOperator::Equal, value);
+                self.gen_cond(&condition, failed, false);
+            }
+            EvaluateChoice::Range(low, high) => {
+                let condition = Condition::And {
+                    left: Box::new(relation(subject, BinaryOperator::GreaterThanOrEqual, low)),
+                    right: Box::new(relation(subject, BinaryOperator::LessThanOrEqual, high)),
+                    span,
+                };
+                self.gen_cond(&condition, failed, false);
+            }
+        }
     }
 }

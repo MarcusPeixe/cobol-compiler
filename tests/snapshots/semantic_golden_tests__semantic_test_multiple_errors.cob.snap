@@ -36,6 +36,12 @@ WORKING-STORAGE (35 bytes)
   COUNT @30 size=5
 
 DIAGNOSTICS:
+WARNING cobol::source::area_misplacement test.cob:002:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:005:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:006:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:007:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:008:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:011:012 source line starts at column 12; expected Area A (columns 8-11)
 ERROR cobol::semantic::identifier_duplicate test.cob:007:015 Identifier 'NAME' is declared more than once
 ERROR cobol::semantic::undefined_paragraph test.cob:012:016 Paragraph 'UNDEFINED-PARAGRAPH' is not defined
 ERROR cobol::semantic::move_incompatible test.cob:013:016 Cannot MOVE alphabetic to numeric

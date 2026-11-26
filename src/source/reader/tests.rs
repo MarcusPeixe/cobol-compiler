@@ -12,7 +12,12 @@ fn read_with(
 
 fn read(src: &str) -> (String, Vec<Diagnostic>) {
     let (t, d, _, _) = read_with(src, ReaderOptions::default());
-    (t, d)
+    (
+        t,
+        d.into_iter()
+            .filter(|diagnostic| diagnostic.code != "cobol::source::area_misplacement")
+            .collect(),
+    )
 }
 
 #[test]
@@ -22,6 +27,52 @@ fn strips_sequence_area_and_program_area() {
     assert!(d.is_empty());
     assert_eq!(t.trim_end(), "DISPLAY 'HI'.");
     assert!(!t.contains("PROG0001"));
+}
+
+#[test]
+fn warns_when_lines_start_in_the_wrong_source_area() {
+    let (_, diagnostics, _, _) = read_with(
+        "       DISPLAY 'X'.\n           01 ITEM PIC X.\n",
+        ReaderOptions::default(),
+    );
+
+    assert_eq!(diagnostics.len(), 2);
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == "cobol::source::area_misplacement")
+    );
+    assert_eq!(
+        diagnostics[0].severity,
+        crate::diagnostics::Severity::Warning
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.span.unwrap().start)
+            .collect::<Vec<_>>(),
+        [7, 31]
+    );
+}
+
+#[test]
+fn accepts_area_a_headers_and_area_b_statements() {
+    let (_, diagnostics, _, _) = read_with(
+        "       MAIN.\n           DISPLAY 'X'.\n",
+        ReaderOptions::default(),
+    );
+
+    assert!(diagnostics.is_empty());
+}
+
+#[test]
+fn accepts_subordinate_levels_in_either_area_and_end_program_in_area_a() {
+    let (_, diagnostics, _, _) = read_with(
+        "       01 REC.\n          02 A PIC X.\n           05 B PIC X.\n       END PROGRAM P.\n",
+        ReaderOptions::default(),
+    );
+
+    assert!(diagnostics.is_empty());
 }
 
 #[test]
@@ -141,13 +192,13 @@ fn quote_state_resets_between_lines() {
 
 #[test]
 fn origins_point_back_to_original_columns() {
-    let src = "000100 MOVE A TO B.\n";
+    let src = "000100     MOVE A TO B.\n";
     let (_, d, map, text) = read_with(src, ReaderOptions::default());
     assert!(d.is_empty());
     let m = text.text.find("MOVE").unwrap();
     let span = text.span(m, m + 4);
     assert_eq!(&map.file(span.file).text[span.start..span.end], "MOVE");
-    assert_eq!(map.line_col(span.file, span.start), (1, 8));
+    assert_eq!(map.line_col(span.file, span.start), (1, 12));
 }
 
 #[test]

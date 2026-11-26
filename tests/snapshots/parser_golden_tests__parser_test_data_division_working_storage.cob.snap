@@ -1,6 +1,5 @@
 ---
 source: tests/parser_golden_tests.rs
-assertion_line: 107
 expression: actual
 ---
 Program
@@ -12,5 +11,8 @@ Program
         PIC: 9(5)
       DataItem (level 1): ANOTHER-VAR
         PIC: X(10)
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] STOP RUN
 
 DIAGNOSTICS:

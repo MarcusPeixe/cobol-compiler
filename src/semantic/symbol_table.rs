@@ -22,8 +22,10 @@ impl Scope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SymbolKind {
     DataItem,
+    ConditionName,
     IndexName,
     Paragraph,
+    Section,
     File,
 }
 
@@ -108,10 +110,14 @@ pub fn format_symbol_table(symbol_table: &SymbolTable) -> String {
                 "DataItem ({:?}, level {})",
                 symbol.data_type, symbol.level
             )),
+            SymbolKind::ConditionName => {
+                output.push_str(&format!("ConditionName ({:?})", symbol.data_type));
+            }
             SymbolKind::IndexName => {
                 output.push_str(&format!("IndexName ({:?})", symbol.data_type));
             }
             SymbolKind::Paragraph => output.push_str("Paragraph"),
+            SymbolKind::Section => output.push_str("Section"),
             SymbolKind::File => output.push_str("File"),
         }
         output.push('\n');

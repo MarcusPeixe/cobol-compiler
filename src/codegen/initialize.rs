@@ -77,7 +77,9 @@ impl<'a> Generator<'a> {
                     self.unsupported(span, "INITIALIZE of an item without a picture");
                     return;
                 };
-                let picture = self.literal(info.pattern.as_bytes());
+                let (pattern_text, digit_count) = super::wide::edit_shape(info);
+                self.edit_digits_size = self.edit_digits_size.max(digit_count);
+                let picture = self.literal(pattern_text.as_bytes());
                 self.emit(format!("la $a1, {picture}"));
                 self.emit("li $a2, 0");
                 self.emit("jal rt_edit");

@@ -13,12 +13,12 @@ file_fd_0: .word -1
 file_mode_0: .word 0
 file_buf_0: .space 4
     .align 2
-write_advancing_count_14: .word 0
-write_advancing_count_23: .word 0
-write_advancing_count_32: .word 0
-write_advancing_count_41: .word 0
-write_advancing_count_51: .word 0
-write_advancing_count_60: .word 0
+write_advancing_count_22: .word 0
+write_advancing_count_31: .word 0
+write_advancing_count_40: .word 0
+write_advancing_count_49: .word 0
+write_advancing_count_59: .word 0
+write_advancing_count_68: .word 0
 perf_stack: .space 1024
 tmp_buf: .space 256
 fn_buf: .space 256
@@ -50,7 +50,7 @@ para_0_MAIN_PARA:
     la $a0, lit_0
     li $a1, 11
     lw $t0, file_fd_0
-    bgez $t0, open_already_open_7
+    bgez $t0, open_already_open_8
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
@@ -96,9 +96,22 @@ filename_terminate_4:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_8:
-    j open_done_6
+skip_9:
+    j open_done_7
 open_failed_5:
+    li $t0, 3
+fd_release_10:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_12
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_11
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_11:
+    addiu $t0, $t0, 1
+    j fd_release_10
+fd_release_end_12:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -108,9 +121,34 @@ open_failed_5:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_9:
-    j open_done_6
-open_already_open_7:
+skip_13:
+    j open_done_7
+open_not_found_6:
+    li $t0, 3
+fd_release_14:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_16
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_15
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_15:
+    addiu $t0, $t0, 1
+    j fd_release_14
+fd_release_end_16:
+    li $v0, 35
+    addiu $sp, $sp, -4
+    sw $v0, 0($sp)
+    la $a0, ws
+    lw $a3, 0($sp)
+    addiu $sp, $sp, 4
+    li $a1, 2
+    li $a2, 0
+    jal rt_num_store
+skip_17:
+    j open_done_7
+open_already_open_8:
     li $v0, 41
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -120,8 +158,8 @@ open_already_open_7:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_10:
-open_done_6:
+skip_18:
+open_done_7:
     la $a0, lit_1
     li $a1, 4
     addiu $sp, $sp, -8
@@ -137,25 +175,25 @@ open_done_6:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_12
+    bne $t0, $t1, write_bad_mode_20
     li $v0, 2
-    bltz $v0, write_failed_11
-    sw $v0, write_advancing_count_14
-write_advancing_15:
-    lw $t0, write_advancing_count_14
-    beqz $t0, write_advancing_done_16
+    bltz $v0, write_failed_19
+    sw $v0, write_advancing_count_22
+write_advancing_23:
+    lw $t0, write_advancing_count_22
+    beqz $t0, write_advancing_done_24
     lw $a0, file_fd_0
     la $a1, lit_2
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_11
-    lw $t0, write_advancing_count_14
+    bne $v0, $t0, write_failed_19
+    lw $t0, write_advancing_count_22
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_14
-    j write_advancing_15
-write_advancing_done_16:
+    sw $t0, write_advancing_count_22
+    j write_advancing_23
+write_advancing_done_24:
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -164,7 +202,7 @@ write_advancing_done_16:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_11
+    bne $v0, $t0, write_failed_19
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -174,9 +212,9 @@ write_advancing_done_16:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_17:
-    j write_done_13
-write_failed_11:
+skip_25:
+    j write_done_21
+write_failed_19:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -186,9 +224,9 @@ write_failed_11:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_18:
-    j write_done_13
-write_bad_mode_12:
+skip_26:
+    j write_done_21
+write_bad_mode_20:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -198,8 +236,8 @@ write_bad_mode_12:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_19:
-write_done_13:
+skip_27:
+write_done_21:
     la $a0, lit_3
     li $a1, 4
     addiu $sp, $sp, -8
@@ -215,9 +253,9 @@ write_done_13:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_21
+    bne $t0, $t1, write_bad_mode_29
     li $t0, 1
-    sw $t0, write_advancing_count_23
+    sw $t0, write_advancing_count_31
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -226,22 +264,22 @@ write_done_13:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_20
-write_advancing_24:
-    lw $t0, write_advancing_count_23
-    beqz $t0, write_advancing_done_25
+    bne $v0, $t0, write_failed_28
+write_advancing_32:
+    lw $t0, write_advancing_count_31
+    beqz $t0, write_advancing_done_33
     lw $a0, file_fd_0
     la $a1, lit_4
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_20
-    lw $t0, write_advancing_count_23
+    bne $v0, $t0, write_failed_28
+    lw $t0, write_advancing_count_31
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_23
-    j write_advancing_24
-write_advancing_done_25:
+    sw $t0, write_advancing_count_31
+    j write_advancing_32
+write_advancing_done_33:
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -251,9 +289,9 @@ write_advancing_done_25:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_26:
-    j write_done_22
-write_failed_20:
+skip_34:
+    j write_done_30
+write_failed_28:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -263,9 +301,9 @@ write_failed_20:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_27:
-    j write_done_22
-write_bad_mode_21:
+skip_35:
+    j write_done_30
+write_bad_mode_29:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -275,8 +313,8 @@ write_bad_mode_21:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_28:
-write_done_22:
+skip_36:
+write_done_30:
     la $a0, lit_5
     li $a1, 4
     addiu $sp, $sp, -8
@@ -292,27 +330,27 @@ write_done_22:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_30
+    bne $t0, $t1, write_bad_mode_38
     la $a0, ws+2
     li $a1, 1
     jal rt_num_load
-    bltz $v0, write_failed_29
-    sw $v0, write_advancing_count_32
-write_advancing_33:
-    lw $t0, write_advancing_count_32
-    beqz $t0, write_advancing_done_34
+    bltz $v0, write_failed_37
+    sw $v0, write_advancing_count_40
+write_advancing_41:
+    lw $t0, write_advancing_count_40
+    beqz $t0, write_advancing_done_42
     lw $a0, file_fd_0
     la $a1, lit_2
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_29
-    lw $t0, write_advancing_count_32
+    bne $v0, $t0, write_failed_37
+    lw $t0, write_advancing_count_40
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_32
-    j write_advancing_33
-write_advancing_done_34:
+    sw $t0, write_advancing_count_40
+    j write_advancing_41
+write_advancing_done_42:
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -321,7 +359,7 @@ write_advancing_done_34:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_29
+    bne $v0, $t0, write_failed_37
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -331,9 +369,9 @@ write_advancing_done_34:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_35:
-    j write_done_31
-write_failed_29:
+skip_43:
+    j write_done_39
+write_failed_37:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -343,9 +381,9 @@ write_failed_29:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_36:
-    j write_done_31
-write_bad_mode_30:
+skip_44:
+    j write_done_39
+write_bad_mode_38:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -355,8 +393,8 @@ write_bad_mode_30:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_37:
-write_done_31:
+skip_45:
+write_done_39:
     la $a0, lit_6
     li $a1, 4
     addiu $sp, $sp, -8
@@ -372,10 +410,10 @@ write_done_31:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_39
+    bne $t0, $t1, write_bad_mode_47
     li $v0, 0
-    bltz $v0, write_failed_38
-    sw $v0, write_advancing_count_41
+    bltz $v0, write_failed_46
+    sw $v0, write_advancing_count_49
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -384,22 +422,22 @@ write_done_31:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_38
-write_advancing_42:
-    lw $t0, write_advancing_count_41
-    beqz $t0, write_advancing_done_43
+    bne $v0, $t0, write_failed_46
+write_advancing_50:
+    lw $t0, write_advancing_count_49
+    beqz $t0, write_advancing_done_51
     lw $a0, file_fd_0
     la $a1, lit_2
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_38
-    lw $t0, write_advancing_count_41
+    bne $v0, $t0, write_failed_46
+    lw $t0, write_advancing_count_49
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_41
-    j write_advancing_42
-write_advancing_done_43:
+    sw $t0, write_advancing_count_49
+    j write_advancing_50
+write_advancing_done_51:
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -409,9 +447,9 @@ write_advancing_done_43:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_44:
-    j write_done_40
-write_failed_38:
+skip_52:
+    j write_done_48
+write_failed_46:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -421,9 +459,9 @@ write_failed_38:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_45:
-    j write_done_40
-write_bad_mode_39:
+skip_53:
+    j write_done_48
+write_bad_mode_47:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -433,8 +471,8 @@ write_bad_mode_39:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_46:
-write_done_40:
+skip_54:
+write_done_48:
     la $a0, lit_7
     li $v0, 4
     syscall
@@ -456,30 +494,30 @@ write_done_40:
     li $a1, 1
     li $a2, 1
     jal rt_num_store
-skip_47:
+skip_55:
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_49
+    bne $t0, $t1, write_bad_mode_57
     la $a0, ws+2
     li $a1, 1
     jal rt_num_load
-    bltz $v0, write_failed_48
-    sw $v0, write_advancing_count_51
-write_advancing_52:
-    lw $t0, write_advancing_count_51
-    beqz $t0, write_advancing_done_53
+    bltz $v0, write_failed_56
+    sw $v0, write_advancing_count_59
+write_advancing_60:
+    lw $t0, write_advancing_count_59
+    beqz $t0, write_advancing_done_61
     lw $a0, file_fd_0
     la $a1, lit_2
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_48
-    lw $t0, write_advancing_count_51
+    bne $v0, $t0, write_failed_56
+    lw $t0, write_advancing_count_59
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_51
-    j write_advancing_52
-write_advancing_done_53:
+    sw $t0, write_advancing_count_59
+    j write_advancing_60
+write_advancing_done_61:
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -488,7 +526,7 @@ write_advancing_done_53:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_48
+    bne $v0, $t0, write_failed_56
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -498,9 +536,9 @@ write_advancing_done_53:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_54:
-    j write_done_50
-write_failed_48:
+skip_62:
+    j write_done_58
+write_failed_56:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -510,9 +548,9 @@ write_failed_48:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_55:
-    j write_done_50
-write_bad_mode_49:
+skip_63:
+    j write_done_58
+write_bad_mode_57:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -522,8 +560,8 @@ write_bad_mode_49:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_56:
-write_done_50:
+skip_64:
+write_done_58:
     la $a0, lit_8
     li $v0, 4
     syscall
@@ -537,12 +575,12 @@ write_done_50:
     syscall
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_58
+    bne $t0, $t1, write_bad_mode_66
     la $a0, ws+2
     li $a1, 1
     jal rt_num_load
-    bltz $v0, write_failed_57
-    sw $v0, write_advancing_count_60
+    bltz $v0, write_failed_65
+    sw $v0, write_advancing_count_68
     la $a0, file_buf_0
     li $a1, 4
     move $a1, $a0
@@ -551,22 +589,22 @@ write_done_50:
     li $v0, 15
     syscall
     li $t0, 4
-    bne $v0, $t0, write_failed_57
-write_advancing_61:
-    lw $t0, write_advancing_count_60
-    beqz $t0, write_advancing_done_62
+    bne $v0, $t0, write_failed_65
+write_advancing_69:
+    lw $t0, write_advancing_count_68
+    beqz $t0, write_advancing_done_70
     lw $a0, file_fd_0
     la $a1, lit_2
     li $a2, 1
     li $v0, 15
     syscall
     li $t0, 1
-    bne $v0, $t0, write_failed_57
-    lw $t0, write_advancing_count_60
+    bne $v0, $t0, write_failed_65
+    lw $t0, write_advancing_count_68
     addiu $t0, $t0, -1
-    sw $t0, write_advancing_count_60
-    j write_advancing_61
-write_advancing_done_62:
+    sw $t0, write_advancing_count_68
+    j write_advancing_69
+write_advancing_done_70:
     li $v0, 0
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -576,9 +614,9 @@ write_advancing_done_62:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_63:
-    j write_done_59
-write_failed_57:
+skip_71:
+    j write_done_67
+write_failed_65:
     li $v0, 30
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -588,9 +626,9 @@ write_failed_57:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_64:
-    j write_done_59
-write_bad_mode_58:
+skip_72:
+    j write_done_67
+write_bad_mode_66:
     li $v0, 48
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -600,8 +638,8 @@ write_bad_mode_58:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_65:
-write_done_59:
+skip_73:
+write_done_67:
     la $a0, lit_9
     li $v0, 4
     syscall
@@ -614,7 +652,7 @@ write_done_59:
     li $v0, 11
     syscall
     lw $a0, file_fd_0
-    bltz $a0, close_failed_66
+    bltz $a0, close_failed_74
     li $v0, 16
     syscall
     li $t0, -1
@@ -629,9 +667,9 @@ write_done_59:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_68:
-    j close_done_67
-close_failed_66:
+skip_76:
+    j close_done_75
+close_failed_74:
     li $v0, 42
     addiu $sp, $sp, -4
     sw $v0, 0($sp)
@@ -641,8 +679,8 @@ close_failed_66:
     li $a1, 2
     li $a2, 0
     jal rt_num_store
-skip_69:
-close_done_67:
+skip_77:
+close_done_75:
     li $v0, 10
     syscall
     li $v0, 10

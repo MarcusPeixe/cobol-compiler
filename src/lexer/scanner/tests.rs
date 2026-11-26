@@ -581,19 +581,19 @@ fn end_to_end_program_with_original_positions() {
 
 #[test]
 fn end_to_end_continued_literal() {
-    let (tokens, diags, _) = lex_fixed("       DISPLAY 'AB\n      -    'CD'.\n");
+    let (tokens, diags, _) = lex_fixed("           DISPLAY 'AB\n      -    'CD'.\n");
     assert!(diags.is_empty());
     let TokenKind::StringLiteral(s) = &tokens[1].kind else {
         panic!("expected string")
     };
     assert!(s.starts_with("AB") && s.ends_with("CD"));
-    assert_eq!(s.len(), 2 + 54 + 2);
+    assert_eq!(s.len(), 2 + 50 + 2);
     assert_eq!(tokens[2].kind, T::Period);
 }
 
 #[test]
 fn end_to_end_text_after_column_72_is_ignored() {
-    let line = format!("       STOP RUN.{}IGNORED TEXT\n", " ".repeat(56));
+    let line = format!("           STOP RUN.{}IGNORED TEXT\n", " ".repeat(52));
     let (tokens, diags, _) = lex_fixed(&line);
     assert!(diags.is_empty());
     assert_eq!(tokens.len(), 3);

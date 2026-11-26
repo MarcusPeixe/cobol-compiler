@@ -196,7 +196,9 @@ skip_10:
     li $v0, 1
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_12
+    bne $t0, $v0, when_row_failed_14
+    j when_12
+when_row_failed_14:
     j when_next_13
 when_12:
     la $a0, lit_2
@@ -215,9 +217,11 @@ when_next_13:
     li $v0, 2
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    beq $t0, $v0, when_14
-    j when_next_15
-when_14:
+    bne $t0, $v0, when_row_failed_17
+    j when_15
+when_row_failed_17:
+    j when_next_16
+when_15:
     la $a0, lit_3
     li $v0, 4
     syscall
@@ -225,8 +229,8 @@ when_14:
     li $v0, 11
     syscall
     j eval_end_11
-when_next_15:
-when_16:
+when_next_16:
+when_18:
     la $a0, lit_4
     li $v0, 4
     syscall
@@ -234,7 +238,7 @@ when_16:
     li $v0, 11
     syscall
     j eval_end_11
-when_next_17:
+when_next_19:
 eval_end_11:
     la $a0, ws+9
     addiu $sp, $sp, -4
@@ -262,7 +266,7 @@ eval_end_11:
     li $v0, 30
     lw $t0, 0($sp)
     addiu $sp, $sp, 4
-    ble $t0, $v0, else_18
+    ble $t0, $v0, else_20
     la $a0, ws+9
     li $a1, 8
     addiu $sp, $sp, -8
@@ -276,22 +280,22 @@ eval_end_11:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_cmp
-    beqz $v0, else_18
+    beqz $v0, else_20
     la $a0, lit_6
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-    j endif_19
-else_18:
+    j endif_21
+else_20:
     la $a0, lit_7
     li $v0, 4
     syscall
     li $a0, 10
     li $v0, 11
     syscall
-endif_19:
+endif_21:
     j para_2_FINISH_PARA
     la $a0, lit_8
     li $v0, 4
@@ -310,17 +314,17 @@ para_1_SHOW:
     li $v0, 11
     syscall
     lw $t0, perf_sp
-    beqz $t0, pend_20
+    beqz $t0, pend_22
     la $t1, perf_stack
     addu $t1, $t1, $t0
     lw $t2, -8($t1)
     li $t3, 2
-    bne $t2, $t3, pend_20
+    bne $t2, $t3, pend_22
     lw $t4, -4($t1)
     addiu $t0, $t0, -8
     sw $t0, perf_sp
     jr $t4
-pend_20:
+pend_22:
 para_2_FINISH_PARA:
     li $v0, 10
     syscall

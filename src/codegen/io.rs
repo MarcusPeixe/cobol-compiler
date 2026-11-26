@@ -20,6 +20,30 @@ impl Generator<'_> {
         number
     }
 
+    /// MARS keeps a descriptor slot (and its file name) reserved after a
+    /// failed open, so a later open of the same name would also fail. This
+    /// closes every slot not held by one of the program's files.
+    pub(super) fn release_leaked_descriptors(&mut self) {
+        let top = self.new_label("fd_release");
+        let next = self.new_label("fd_release_next");
+        let end = self.new_label("fd_release_end");
+        self.emit("li $t0, 3");
+        self.label(&top);
+        self.emit("li $t1, 32");
+        self.emit(format!("bge $t0, $t1, {end}"));
+        for number in 0..self.layout.files.len() {
+            self.emit(format!("lw $t1, file_fd_{number}"));
+            self.emit(format!("beq $t0, $t1, {next}"));
+        }
+        self.emit("move $a0, $t0");
+        self.emit("li $v0, 16");
+        self.emit("syscall");
+        self.label(&next);
+        self.emit("addiu $t0, $t0, 1");
+        self.emit(format!("j {top}"));
+        self.label(&end);
+    }
+
     pub(super) fn file_status(&mut self, name: &str, span: Span, value: &str) {
         self.file_status_handled(name, span, value, false);
     }
@@ -69,11 +93,22 @@ impl Generator<'_> {
                     self.open_indexed(name, *span, &group.mode);
                     continue;
                 }
-                if control
-                    .organization
-                    .as_deref()
-                    .is_some_and(|kind| !kind.eq_ignore_ascii_case("SEQUENTIAL"))
+                let organization = control.organization.as_deref().unwrap_or("SEQUENTIAL");
+                if organization.eq_ignore_ascii_case("RELATIVE")
+                    && control
+                        .access_mode
+                        .as_deref()
+                        .is_some_and(|mode| !mode.eq_ignore_ascii_case("SEQUENTIAL"))
                 {
+                    self.open_relative(name, *span, &group.mode);
+                    continue;
+                }
+                let relative_sequential = organization.eq_ignore_ascii_case("RELATIVE")
+                    && control
+                        .access_mode
+                        .as_deref()
+                        .is_none_or(|mode| mode.eq_ignore_ascii_case("SEQUENTIAL"));
+                if !organization.eq_ignore_ascii_case("SEQUENTIAL") && !relative_sequential {
                     self.unsupported(*span, "OPEN of a non-sequential file");
                     continue;
                 }
@@ -98,6 +133,7 @@ impl Generator<'_> {
                 let trim = self.new_label("filename_trim");
                 let terminate = self.new_label("filename_terminate");
                 let failed = self.new_label("open_failed");
+                let not_found = self.new_label("open_not_found");
                 let done = self.new_label("open_done");
                 let already_open = self.new_label("open_already_open");
                 self.emit(format!("lw $t0, file_fd_{number}"));
@@ -135,13 +171,23 @@ impl Generator<'_> {
                 self.emit("li $v0, 13");
                 self.emit("syscall");
                 self.emit(format!("sw $v0, file_fd_{number}"));
-                self.emit(format!("bltz $v0, {failed}"));
+                self.emit(format!(
+                    "bltz $v0, {}",
+                    if flags == 0 { &not_found } else { &failed }
+                ));
                 self.emit(format!("li $t0, {}", if flags == 0 { 1 } else { 2 }));
                 self.emit(format!("sw $t0, file_mode_{number}"));
                 self.file_status(name, *span, "0");
                 self.emit(format!("j {done}"));
                 self.label(&failed);
+                self.release_leaked_descriptors();
                 self.file_status(name, *span, "30");
+                self.emit(format!("j {done}"));
+                // MARS cannot report why an open failed; a read-mode open
+                // almost always fails because the file does not exist.
+                self.label(&not_found);
+                self.release_leaked_descriptors();
+                self.file_status(name, *span, "35");
                 self.emit(format!("j {done}"));
                 self.label(&already_open);
                 self.file_status(name, *span, "41");
@@ -155,6 +201,10 @@ impl Generator<'_> {
             let Some(number) = self.file_number(name, *span) else {
                 continue;
             };
+            if self.relative_random(name) {
+                self.close_relative(node, name, number);
+                continue;
+            }
             let failed = self.new_label("close_failed");
             let done = self.new_label("close_done");
             self.emit(format!("lw $a0, file_fd_{number}"));
@@ -182,6 +232,14 @@ impl Generator<'_> {
                 .is_some_and(|control| control.organization.as_deref() == Some("INDEXED"))
         {
             self.write_indexed(node);
+            return;
+        }
+        if let Some((name, _)) = name_and_indices(&node.record)
+            && let Some(Place::Item(resolved)) = self.place(name)
+            && let Some(file) = resolved.file
+            && self.relative_random(file)
+        {
+            self.write_relative(node, file);
             return;
         }
         if node.handlers.invalid_key.is_some()
@@ -254,7 +312,7 @@ impl Generator<'_> {
         self.label(&done);
     }
 
-    fn prepare_write_advancing(
+    pub(super) fn prepare_write_advancing(
         &mut self,
         advancing: &WriteAdvancing,
         failed: &str,
@@ -275,7 +333,7 @@ impl Generator<'_> {
         (count, byte)
     }
 
-    fn write_advancing(&mut self, number: usize, count: &str, byte: &str, failed: &str) {
+    pub(super) fn write_advancing(&mut self, number: usize, count: &str, byte: &str, failed: &str) {
         let top = self.new_label("write_advancing");
         let done = self.new_label("write_advancing_done");
         self.label(&top);
@@ -304,6 +362,10 @@ impl Generator<'_> {
             self.read_indexed(node);
             return;
         }
+        if self.relative_random(&node.file.0) {
+            self.read_relative(node);
+            return;
+        }
         if node.key.is_some()
             || node.handlers.invalid_key.is_some()
             || node.handlers.not_invalid_key.is_some()
@@ -315,12 +377,15 @@ impl Generator<'_> {
         let Some(number) = self.file_number(name, node.span) else {
             return;
         };
-        if self
-            .file_controls
-            .get(&name.to_ascii_uppercase())
+        let control = self.file_controls.get(&name.to_ascii_uppercase());
+        let organization = control
             .and_then(|control| control.organization.as_deref())
-            .is_some_and(|kind| !kind.eq_ignore_ascii_case("SEQUENTIAL"))
-        {
+            .unwrap_or("SEQUENTIAL");
+        let relative_sequential = organization.eq_ignore_ascii_case("RELATIVE")
+            && control
+                .and_then(|control| control.access_mode.as_deref())
+                .is_none_or(|mode| mode.eq_ignore_ascii_case("SEQUENTIAL"));
+        if !organization.eq_ignore_ascii_case("SEQUENTIAL") && !relative_sequential {
             self.unsupported(node.span, "READ of a non-sequential file");
             return;
         }

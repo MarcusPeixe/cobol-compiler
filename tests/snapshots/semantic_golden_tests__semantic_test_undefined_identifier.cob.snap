@@ -24,4 +24,8 @@ WORKING-STORAGE (10 bytes)
   NAME @0 size=10
 
 DIAGNOSTICS:
+WARNING cobol::source::area_misplacement test.cob:002:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:005:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:006:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:009:012 source line starts at column 12; expected Area A (columns 8-11)
 ERROR cobol::semantic::undefined_identifier test.cob:010:024 Identifier 'UNDEFINED-VARIABLE' is not defined

@@ -1,0 +1,82 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: SPEC-GAPS
+  EnvironmentDivision
+    ConfigurationSection
+      SOURCE-COMPUTER: IBM-370
+      OBJECT-COMPUTER: IBM-370 IDENTIFIER PROGRAM IDENTIFIER COLLATING IDENTIFIER SEQUENCE IDENTIFIER IS IDENTIFIER NATIVE
+    InputOutputSection
+      FileControl: REL-FILE
+        assign: "REL.DAT"
+        organization: RELATIVE
+        relative key: WS-I
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-BASE
+        PIC: X(10)
+        CONDITION-NAME: WS-READY VALUE "Y"
+      DataItem (level 1): WS-REDEFINED
+        PIC: 9(10)
+        REDEFINES: WS-BASE
+      DataItem (level 1): WS-A
+        PIC: 9
+      DataItem (level 1): WS-B
+        PIC: X(10)
+      DataItem (level 1): WS-C
+        PIC: X(10)
+      DataItem (level 1): WS-I
+        PIC: 9
+  ProcedureDivision
+    ProcedureSection: MAIN-SECTION
+      Paragraph: MAIN-PARA
+        [0] EVALUATE
+              subject: TRUE ALSO WS-A
+              when: WS-A = 1 ALSO 1
+                [0] DISPLAY
+                      "ONE"
+              when: OTHER
+                [0] DISPLAY
+                      "OTHER"
+        [1] PERFORM
+              MAIN-PARA thru MAIN-PARA
+              times: 2
+        [2] PERFORM
+              MAIN-PARA thru MAIN-PARA
+              until: WS-A > 2
+        [3] PERFORM
+              MAIN-PARA thru MAIN-PARA
+              varying: WS-A from 1 by 1 until WS-A > 2
+        [4] PERFORM
+              inline
+              varying: WS-A from 1 by 1
+              after varying: WS-I from 1 by 1 until WS-I > 2
+              until: WS-A > 2
+              body:
+        [5] DISPLAY
+              WS-A(1)(2:3)
+        [6] CALL "SUB"
+              USING REFERENCE WS-A
+              USING CONTENT WS-B
+              RETURNING WS-I
+        [7] STRING
+              WS-B DELIMITED BY SIZE
+              INTO WS-C
+              POINTER WS-I
+              ON OVERFLOW:
+              NOT ON OVERFLOW:
+        [8] UNSTRING WS-C
+              DELIMITED BY ALL SPACE
+              INTO WS-B DELIMITER IN WS-BASE COUNT IN WS-I
+              POINTER WS-I
+              TALLYING IN WS-I
+              ON OVERFLOW:
+              NOT ON OVERFLOW:
+        [9] STOP RUN
+      Paragraph: DONE-PARA
+        [0] EXIT
+
+DIAGNOSTICS:

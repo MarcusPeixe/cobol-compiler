@@ -5,5 +5,8 @@ expression: actual
 Program
   IdentificationDivision
     program_id: HELLO
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] STOP RUN
 
 DIAGNOSTICS:

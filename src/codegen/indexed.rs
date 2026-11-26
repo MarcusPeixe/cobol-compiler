@@ -85,6 +85,7 @@ impl Generator<'_> {
         let trim = self.new_label("idx_path_trim");
         let terminate = self.new_label("idx_path_end");
         let failed = self.new_label("idx_open_failed");
+        let not_found = self.new_label("idx_open_not_found");
         let load_failed = self.new_label("idx_load_failed");
         let already = self.new_label("idx_open_already");
         let done = self.new_label("idx_open_done");
@@ -122,7 +123,10 @@ impl Generator<'_> {
         self.emit("li $v0, 13");
         self.emit("syscall");
         self.emit(format!("sw $v0, file_fd_{number}"));
-        self.emit(format!("bltz $v0, {failed}"));
+        self.emit(format!(
+            "bltz $v0, {}",
+            if flags == 0 { &not_found } else { &failed }
+        ));
         self.emit(format!("sw $zero, file_index_{number}"));
         self.emit(format!("sw $zero, file_cursor_{number}"));
         self.emit(format!("sw $zero, file_cursor_pending_{number}"));
@@ -171,7 +175,14 @@ impl Generator<'_> {
         self.emit("li $t0, -1");
         self.emit(format!("sw $t0, file_fd_{number}"));
         self.label(&failed);
+        self.release_leaked_descriptors();
         self.file_status(name, span, "30");
+        self.emit(format!("j {done}"));
+        // MARS cannot report why an open failed; a read-mode open almost
+        // always fails because the file does not exist.
+        self.label(&not_found);
+        self.release_leaked_descriptors();
+        self.file_status(name, span, "35");
         self.emit(format!("j {done}"));
         self.label(&already);
         self.file_status(name, span, "41");
@@ -179,11 +190,8 @@ impl Generator<'_> {
     }
 
     pub(super) fn write_indexed(&mut self, node: &WriteStatement) {
-        if node.advancing.is_some()
-            || node.handlers.at_end.is_some()
-            || node.handlers.not_at_end.is_some()
-        {
-            self.unsupported(node.span, "indexed WRITE with advancing or AT END");
+        if node.handlers.at_end.is_some() || node.handlers.not_at_end.is_some() {
+            self.unsupported(node.span, "indexed WRITE with AT END");
             return;
         }
         let Some((name, _)) = name_and_indices(&node.record) else {
@@ -220,6 +228,16 @@ impl Generator<'_> {
         self.label(&format!("{done}_mode_ok"));
         if let Some(from) = &node.from {
             self.move_one(from, &node.record, node.span);
+        }
+        let advancing_state = node
+            .advancing
+            .as_ref()
+            .map(|advancing| self.prepare_write_advancing(advancing, &failed));
+        if let Some(advancing) = &node.advancing
+            && !advancing.before
+            && let Some((count, byte)) = &advancing_state
+        {
+            self.write_advancing(number, count, byte, &failed);
         }
         if let Some(flag) = &duplicate_allowed {
             self.emit(format!("sw $zero, {flag}"));
@@ -259,6 +277,12 @@ impl Generator<'_> {
         self.emit(format!("la $a1, file_buf_{number}"));
         self.emit(format!("li $a2, {size}"));
         self.emit("jal rt_index_append");
+        if let Some(advancing) = &node.advancing
+            && advancing.before
+            && let Some((count, byte)) = &advancing_state
+        {
+            self.write_advancing(number, count, byte, &failed);
+        }
         if let Some(flag) = duplicate_allowed {
             let duplicate_status = self.new_label("idx_write_duplicate_status");
             let status_done = self.new_label("idx_write_status_done");
@@ -460,6 +484,10 @@ impl Generator<'_> {
 
     pub(super) fn start_indexed(&mut self, node: &StartStatement) {
         let file = &node.file.0;
+        if self.relative_random(file) {
+            self.start_relative(node);
+            return;
+        }
         if !self
             .file_controls
             .get(&file.to_ascii_uppercase())

@@ -15,3 +15,9 @@ fn figurative_bytes() {
     assert_eq!(figurative_byte("SPACES"), b' ');
     assert_eq!(figurative_byte("QUOTE"), b'"');
 }
+
+#[test]
+fn expands_floating_edit_positions() {
+    let info = picture_info("$$$9.99").unwrap();
+    assert_eq!(super::wide::edit_shape(&info), ("$ZZ9.99".to_string(), 5));
+}

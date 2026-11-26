@@ -13,8 +13,10 @@ mod indexed;
 mod initialize;
 mod inspect;
 mod io;
+mod relative;
 mod runtime;
 mod stmt;
+mod string;
 mod wide;
 
 use std::collections::{HashMap, HashSet};
@@ -35,6 +37,8 @@ pub fn generate(analyzed: &AnalyzedProgram) -> (String, Vec<Diagnostic>) {
 
 pub(crate) struct Generator<'a> {
     layout: &'a StorageLayout,
+    /// Level-88 declarations, used to expand condition-name conditions.
+    condition_names: Vec<ConditionNameDef<'a>>,
     text: String,
     pool: Vec<Vec<u8>>,
     words: Vec<String>,
@@ -42,11 +46,16 @@ pub(crate) struct Generator<'a> {
     table_indexes: HashMap<Vec<String>, Vec<String>>,
     file_controls: HashMap<String, &'a crate::parser::FileControl>,
     needs_inspect: bool,
+    needs_string: bool,
     needs_indexed: bool,
+    needs_relative: bool,
     needs_wide: bool,
     needs_wide_arithmetic: bool,
     edit_digits_size: usize,
     paragraphs: HashMap<String, usize>,
+    paragraph_names: Vec<String>,
+    /// Procedure sections as (first, last) paragraph numbers.
+    sections: HashMap<String, (usize, usize)>,
     perform_ends: HashSet<String>,
     labels: usize,
     diagnostics: Vec<Diagnostic>,
@@ -57,15 +66,32 @@ pub(crate) struct Generator<'a> {
     div_scale: u32,
 }
 
+/// A level-88 condition-name and the item it tests.
+pub(crate) struct ConditionNameDef<'a> {
+    name: String,
+    /// The conditional variable first, then its containing groups.
+    qualifiers: Vec<String>,
+    values: &'a [crate::parser::ConditionValue],
+}
+
 impl<'a> Generator<'a> {
     fn new(analyzed: &'a AnalyzedProgram) -> Self {
         let mut indexes = Vec::new();
         let mut table_indexes = HashMap::new();
-        if let Some(data) = &analyzed.program.data_division
-            && let Some(section) = &data.working_storage_section
-        {
-            for item in &section.data_items {
-                collect_indexes(item, &mut Vec::new(), &mut indexes, &mut table_indexes);
+        let mut condition_names = Vec::new();
+        if let Some(data) = &analyzed.program.data_division {
+            if let Some(section) = &data.working_storage_section {
+                for item in &section.data_items {
+                    collect_indexes(item, &mut Vec::new(), &mut indexes, &mut table_indexes);
+                    collect_condition_names(item, &mut Vec::new(), &mut condition_names);
+                }
+            }
+            if let Some(section) = &data.file_section {
+                for file in &section.file_descriptions {
+                    for record in &file.records {
+                        collect_condition_names(record, &mut Vec::new(), &mut condition_names);
+                    }
+                }
             }
         }
         let mut paragraphs = HashMap::new();
@@ -82,15 +108,34 @@ impl<'a> Generator<'a> {
                     .collect()
             })
             .unwrap_or_default();
+        let mut paragraph_names = Vec::new();
+        let mut sections = HashMap::new();
         if let Some(procedure) = &analyzed.program.procedure_division {
             for (number, paragraph) in procedure.paragraphs.iter().enumerate() {
+                paragraph_names.push(paragraph.name.to_ascii_uppercase());
                 paragraphs
                     .entry(paragraph.name.to_ascii_uppercase())
                     .or_insert(number);
             }
+            let number_of = |paragraph: &Paragraph| {
+                procedure
+                    .paragraphs
+                    .iter()
+                    .position(|candidate| candidate.span == paragraph.span)
+            };
+            for section in &procedure.sections {
+                let first = section.paragraphs.first().and_then(number_of);
+                let last = section.paragraphs.last().and_then(number_of);
+                if let (Some(first), Some(last)) = (first, last) {
+                    sections
+                        .entry(section.name.to_ascii_uppercase())
+                        .or_insert((first, last));
+                }
+            }
         }
         Generator {
             layout: &analyzed.layout,
+            condition_names,
             text: String::new(),
             pool: Vec::new(),
             words: Vec::new(),
@@ -98,11 +143,15 @@ impl<'a> Generator<'a> {
             table_indexes,
             file_controls,
             needs_inspect: false,
+            needs_string: false,
             needs_indexed: false,
+            needs_relative: false,
             needs_wide: false,
             needs_wide_arithmetic: false,
             edit_digits_size: 32,
             paragraphs,
+            paragraph_names,
+            sections,
             perform_ends: HashSet::new(),
             labels: 0,
             diagnostics: Vec::new(),
@@ -115,9 +164,15 @@ impl<'a> Generator<'a> {
     fn program(&mut self, analyzed: &AnalyzedProgram) {
         self.emit_raw("    .text\n    .globl main\nmain:\n");
         if let Some(procedure) = &analyzed.program.procedure_division {
+            let mut ends = HashSet::new();
             for paragraph in &procedure.paragraphs {
-                collect_perform_ends(&paragraph.statements, &mut self.perform_ends);
+                collect_perform_ends(&paragraph.statements, &mut ends);
             }
+            self.perform_ends = ends
+                .iter()
+                .filter_map(|name| self.procedure_range(name))
+                .map(|(_, last)| self.paragraph_names[last].clone())
+                .collect();
             for paragraph in &procedure.paragraphs {
                 self.paragraph(paragraph);
             }
@@ -170,6 +225,17 @@ impl<'a> Generator<'a> {
                     "file_index_{number}: .word 0\nfile_cursor_{number}: .word 0\nfile_cursor_pending_{number}: .word 0\nfile_cursor_offset_{number}: .word 0\nfile_cursor_length_{number}: .word 0\nfile_cursor_signed_{number}: .word 0\nfile_path_{number}: .space 256\n"
                 ));
             }
+            if self.file_controls.get(&file.name).is_some_and(|control| {
+                control.organization.as_deref() == Some("RELATIVE")
+                    && control
+                        .access_mode
+                        .as_deref()
+                        .is_some_and(|mode| !mode.eq_ignore_ascii_case("SEQUENTIAL"))
+            }) {
+                out.push_str(&format!(
+                    "file_relative_head_{number}: .word 0\nfile_relative_max_{number}: .word 0\nfile_relative_cursor_{number}: .word 1\nfile_path_{number}: .space 256\n"
+                ));
+            }
         }
         for index in &self.indexes {
             out.push_str(&format!("{}: .word 1\n", index_label(index)));
@@ -190,8 +256,14 @@ impl<'a> Generator<'a> {
         if self.needs_indexed {
             out.push_str(indexed::RUNTIME);
         }
+        if self.needs_relative {
+            out.push_str(relative::RUNTIME);
+        }
         if self.needs_inspect {
             out.push_str(inspect::RUNTIME);
+        }
+        if self.needs_string {
+            out.push_str(string::RUNTIME);
         }
         if self.needs_wide {
             out.push_str(wide::RUNTIME);
@@ -266,10 +338,9 @@ impl<'a> Generator<'a> {
     /// Pushes the `PERFORM` frame and jumps to `first`; execution resumes
     /// after the call once the paragraph `last` finishes.
     fn perform(&mut self, first: &str, last: &str, span: Span) {
-        let (Some(&first_number), Some(&last_number)) = (
-            self.paragraphs.get(&first.to_ascii_uppercase()),
-            self.paragraphs.get(&last.to_ascii_uppercase()),
-        ) else {
+        let (Some((first_number, _)), Some((_, last_number))) =
+            (self.procedure_range(first), self.procedure_range(last))
+        else {
             self.unsupported(span, &format!("PERFORM of unknown paragraph {first}"));
             return;
         };
@@ -285,9 +356,19 @@ impl<'a> Generator<'a> {
         self.emit("sw $t0, perf_sp");
         self.emit(format!(
             "j {}",
-            para_label(first_number, &first.to_ascii_uppercase())
+            para_label(first_number, &self.paragraph_names[first_number])
         ));
         self.label(&resume);
+    }
+
+    /// Resolves a paragraph or section name to its (first, last) paragraph
+    /// numbers; paragraph names take precedence.
+    fn procedure_range(&self, name: &str) -> Option<(usize, usize)> {
+        let name = name.to_ascii_uppercase();
+        self.paragraphs
+            .get(&name)
+            .map(|&number| (number, number))
+            .or_else(|| self.sections.get(&name).copied())
     }
 }
 
@@ -303,6 +384,25 @@ fn para_label(number: usize, name: &str) -> String {
 
 fn index_label(name: &str) -> String {
     format!("idx_{}", sanitize(name))
+}
+
+fn collect_condition_names<'a>(
+    item: &'a crate::parser::DataItem,
+    ancestors: &mut Vec<String>,
+    out: &mut Vec<ConditionNameDef<'a>>,
+) {
+    ancestors.insert(0, item.name.to_ascii_uppercase());
+    for condition in &item.condition_names {
+        out.push(ConditionNameDef {
+            name: condition.name.to_ascii_uppercase(),
+            qualifiers: ancestors.clone(),
+            values: &condition.values,
+        });
+    }
+    for child in &item.children {
+        collect_condition_names(child, ancestors, out);
+    }
+    ancestors.remove(0);
 }
 
 fn collect_indexes(

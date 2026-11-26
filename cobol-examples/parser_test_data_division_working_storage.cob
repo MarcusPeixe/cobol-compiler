@@ -4,3 +4,6 @@
        WORKING-STORAGE SECTION.
        01 MY-VAR PIC 9(5).
        01 ANOTHER-VAR PIC X(10).
+       PROCEDURE DIVISION.
+       MAIN.
+           STOP RUN.

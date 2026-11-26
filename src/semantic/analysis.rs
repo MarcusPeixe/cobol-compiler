@@ -26,6 +26,8 @@ pub struct AnalyzedProgram {
 struct ItemInfo {
     /// Number of `OCCURS` clauses on the item and its ancestors.
     table_depth: usize,
+    /// Bounds of each enclosing/current `OCCURS` dimension.
+    table_bounds: Vec<usize>,
     /// For a record under an FD, the file it belongs to.
     file: Option<String>,
 }
@@ -34,6 +36,7 @@ pub struct SemanticAnalyzer<'a> {
     program: &'a Program,
     symbol_table: SymbolTable,
     paragraphs: HashSet<String>,
+    sections: HashSet<String>,
     files: HashSet<String>,
     items: HashMap<(String, Vec<String>), ItemInfo>,
     diagnostics: Vec<Diagnostic>,
@@ -59,6 +62,7 @@ impl<'a> SemanticAnalyzer<'a> {
             program,
             symbol_table: SymbolTable::default(),
             paragraphs: HashSet::new(),
+            sections: HashSet::new(),
             files: HashSet::new(),
             items: HashMap::new(),
             diagnostics: Vec::new(),
@@ -85,8 +89,10 @@ impl<'a> SemanticAnalyzer<'a> {
             .lookup_all(base_name, Scope::Global)
             .iter()
             .filter(|symbol| {
-                matches!(symbol.kind, SymbolKind::DataItem | SymbolKind::IndexName)
-                    && qualifiers_match(&symbol.qualifiers, &qualifiers)
+                matches!(
+                    symbol.kind,
+                    SymbolKind::DataItem | SymbolKind::IndexName | SymbolKind::ConditionName
+                ) && qualifiers_match(&symbol.qualifiers, &qualifiers)
             })
             .cloned()
             .collect()
@@ -124,12 +130,25 @@ impl<'a> SemanticAnalyzer<'a> {
             }
             if let Some(working_storage) = &data_division.working_storage_section {
                 for item in &working_storage.data_items {
-                    self.declare_data_item(item, 0, None, &[]);
+                    self.declare_data_item(item, 0, None, &[], &[]);
                 }
             }
         }
 
         if let Some(procedure_division) = &self.program.procedure_division {
+            for section in &procedure_division.sections {
+                let name = section.name.to_ascii_uppercase();
+                self.sections.insert(name.clone());
+                self.declare(Symbol {
+                    name,
+                    qualifiers: Vec::new(),
+                    span: section.span,
+                    data_type: DataType::Alphanumeric,
+                    kind: SymbolKind::Section,
+                    level: 0,
+                    scope: Scope::Global,
+                });
+            }
             for paragraph in &procedure_division.paragraphs {
                 let name = paragraph.name.to_ascii_uppercase();
                 self.paragraphs.insert(name.clone());
@@ -152,8 +171,18 @@ impl<'a> SemanticAnalyzer<'a> {
         parent_depth: usize,
         file: Option<&str>,
         parents: &[String],
+        parent_bounds: &[usize],
     ) {
         let depth = parent_depth + usize::from(item.occurs.is_some());
+        let mut table_bounds = parent_bounds.to_vec();
+        if let Some(bound) = item
+            .occurs
+            .as_deref()
+            .and_then(|count| count.parse::<usize>().ok())
+            .filter(|count| *count > 0)
+        {
+            table_bounds.push(bound);
+        }
         let qualifiers: Vec<_> = parents
             .iter()
             .rev()
@@ -163,6 +192,7 @@ impl<'a> SemanticAnalyzer<'a> {
             .entry((item.name.to_ascii_uppercase(), qualifiers.clone()))
             .or_insert(ItemInfo {
                 table_depth: depth,
+                table_bounds: table_bounds.clone(),
                 file: file.map(str::to_string),
             });
         let data_type = item
@@ -179,6 +209,19 @@ impl<'a> SemanticAnalyzer<'a> {
             level: item.level,
             scope: Scope::Global,
         });
+        let mut condition_qualifiers = vec![item.name.to_ascii_uppercase()];
+        condition_qualifiers.extend(qualifiers.iter().cloned());
+        for condition_name in &item.condition_names {
+            self.declare(Symbol {
+                name: condition_name.name.to_ascii_uppercase(),
+                qualifiers: condition_qualifiers.clone(),
+                span: condition_name.span,
+                data_type,
+                kind: SymbolKind::ConditionName,
+                level: 88,
+                scope: Scope::Global,
+            });
+        }
         for index_name in &item.indexed_by {
             self.declare(Symbol {
                 name: index_name.to_ascii_uppercase(),
@@ -193,7 +236,7 @@ impl<'a> SemanticAnalyzer<'a> {
         let mut child_parents = parents.to_vec();
         child_parents.push(item.name.clone());
         for child in &item.children {
-            self.declare_data_item(child, depth, file, &child_parents);
+            self.declare_data_item(child, depth, file, &child_parents, &table_bounds);
         }
     }
 
@@ -210,7 +253,13 @@ impl<'a> SemanticAnalyzer<'a> {
             scope: Scope::Global,
         });
         for record in &file.records {
-            self.declare_data_item(record, 0, Some(&file.file_name.to_ascii_uppercase()), &[]);
+            self.declare_data_item(
+                record,
+                0,
+                Some(&file.file_name.to_ascii_uppercase()),
+                &[],
+                &[],
+            );
         }
     }
 
@@ -225,15 +274,11 @@ impl<'a> SemanticAnalyzer<'a> {
         if let Some(data_division) = &self.program.data_division {
             if let Some(file_section) = &data_division.file_section {
                 for file in &file_section.file_descriptions {
-                    for record in &file.records {
-                        self.validate_data_item(record);
-                    }
+                    self.validate_data_items(&file.records);
                 }
             }
             if let Some(working_storage) = &data_division.working_storage_section {
-                for item in &working_storage.data_items {
-                    self.validate_data_item(item);
-                }
+                self.validate_data_items(&working_storage.data_items);
             }
         }
         self.validate_file_controls();
@@ -265,10 +310,14 @@ impl<'a> SemanticAnalyzer<'a> {
                 .assign_to
                 .iter()
                 .chain(&control.record_key)
+                .chain(&control.relative_key)
                 .chain(control.alternate_keys.iter().map(|key| &key.expression))
                 .chain(&control.file_status)
             {
                 self.expression_type(expression);
+            }
+            if let Some(relative_key) = &control.relative_key {
+                self.check_numeric_expression(relative_key);
             }
         }
     }
@@ -300,9 +349,48 @@ impl<'a> SemanticAnalyzer<'a> {
         }
     }
 
+    fn validate_varying(&mut self, varying: &crate::parser::PerformVarying) {
+        if let Some(paragraph) = &varying.paragraph {
+            self.check_paragraph(paragraph, varying.span);
+        }
+        for (variable, from, by, condition) in std::iter::once((
+            &varying.variable,
+            &varying.from,
+            &varying.by,
+            &varying.condition,
+        ))
+        .chain(
+            varying
+                .after
+                .iter()
+                .map(|after| (&after.variable, &after.from, &after.by, &after.condition)),
+        ) {
+            self.check_numeric_expression(variable);
+            self.check_numeric_expression(from);
+            self.check_numeric_expression(by);
+            self.validate_condition(condition);
+        }
+        self.validate_block(&varying.body);
+    }
+
     fn validate_region(&mut self, region: &InspectRegion) {
         for limit in region.before.iter().chain(&region.after) {
-            self.expression_type(limit);
+            self.check_operand_type(limit, "text");
+        }
+    }
+
+    fn validate_data_items(&mut self, items: &[DataItem]) {
+        for (index, item) in items.iter().enumerate() {
+            if let Some(name) = &item.redefines {
+                let target = items[..index]
+                    .iter()
+                    .find(|candidate| candidate.name.eq_ignore_ascii_case(name));
+                if !target.is_some_and(|target| target.level == item.level) {
+                    self.diagnostics
+                        .push(errors::invalid_redefines(name, item.span));
+                }
+            }
+            self.validate_data_item(item);
         }
     }
 
@@ -328,15 +416,25 @@ impl<'a> SemanticAnalyzer<'a> {
                 .push(errors::invalid_occurs(&item.name, item.span));
         }
         self.validate_value(item);
-        for child in &item.children {
-            self.validate_data_item(child);
-        }
+        self.validate_data_items(&item.children);
     }
 
     fn validate_value(&mut self, item: &DataItem) {
-        let (Some(value), Some(info)) =
-            (&item.value, item.picture.as_deref().and_then(picture_info))
-        else {
+        if let Some(value) = &item.value {
+            self.validate_literal_value(item, value);
+        }
+        for condition_name in &item.condition_names {
+            for value in &condition_name.values {
+                self.validate_literal_value(item, &value.first);
+                if let Some(through) = &value.through {
+                    self.validate_literal_value(item, through);
+                }
+            }
+        }
+    }
+
+    fn validate_literal_value(&mut self, item: &DataItem, value: &Literal) {
+        let Some(info) = item.picture.as_deref().and_then(picture_info) else {
             return;
         };
         match value {
@@ -374,6 +472,10 @@ impl<'a> SemanticAnalyzer<'a> {
                     let target_type = self.expression_type(target);
                     if let (Some(source_type), Some(target_type)) = (source_type, target_type)
                         && !is_move_compatible(source_type, target_type)
+                        && !matches!(
+                            (source_type, target_type),
+                            (DataType::Alphanumeric, DataType::Numeric)
+                        )
                     {
                         self.diagnostics.push(errors::incompatible_move(
                             data_type_name(source_type),
@@ -415,19 +517,30 @@ impl<'a> SemanticAnalyzer<'a> {
                     self.validate_condition(condition);
                     self.check_paragraph(paragraph, *span);
                 }
-                PerformStatement::Thru { first, last, span } => {
+                PerformStatement::Thru {
+                    first,
+                    last,
+                    span,
+                    control,
+                } => {
                     self.check_paragraph(first, *span);
                     self.check_paragraph(last, *span);
+                    if let Some(control) = control {
+                        match control {
+                            crate::parser::PerformControl::Times(times) => {
+                                self.check_numeric_expression(times);
+                            }
+                            crate::parser::PerformControl::Until(condition) => {
+                                self.validate_condition(condition);
+                            }
+                            crate::parser::PerformControl::Varying(varying) => {
+                                self.validate_varying(varying);
+                            }
+                        }
+                    }
                 }
                 PerformStatement::Varying(varying) => {
-                    if let Some(paragraph) = &varying.paragraph {
-                        self.check_paragraph(paragraph, varying.span);
-                    }
-                    self.check_numeric_expression(&varying.variable);
-                    self.check_numeric_expression(&varying.from);
-                    self.check_numeric_expression(&varying.by);
-                    self.validate_condition(&varying.condition);
-                    self.validate_block(&varying.body);
+                    self.validate_varying(varying);
                 }
                 PerformStatement::Inline(inline) => {
                     if let Some(times) = &inline.times {
@@ -502,7 +615,10 @@ impl<'a> SemanticAnalyzer<'a> {
                 }
             }
             Statement::GoTo(go_to) => self.check_paragraph(&go_to.target, go_to.span),
-            Statement::StopRun(_) | Statement::Paragraph(_, _) => {}
+            Statement::StopRun(_)
+            | Statement::Continue(_)
+            | Statement::Exit(_)
+            | Statement::Paragraph(_, _) => {}
             Statement::Set(statement) => {
                 for target in &statement.targets {
                     self.check_numeric_expression(target);
@@ -510,16 +626,7 @@ impl<'a> SemanticAnalyzer<'a> {
                 self.check_numeric_expression(&statement.value);
             }
             Statement::Search(statement) => {
-                self.expression_type(&statement.table);
-                if let Expression::Identifier(name, span) | Expression::Subscript { name, span, .. } =
-                    &statement.table
-                    && self
-                        .item_info(name)
-                        .is_some_and(|info| info.table_depth == 0)
-                {
-                    self.diagnostics
-                        .push(errors::search_requires_table(name, *span));
-                }
+                self.validate_search_table(&statement.table);
                 if let Some(varying) = &statement.varying {
                     self.expression_type(varying);
                 }
@@ -532,46 +639,41 @@ impl<'a> SemanticAnalyzer<'a> {
                 }
             }
             Statement::Inspect(statement) => {
-                self.expression_type(&statement.target);
+                self.check_operand_type(&statement.target, "text");
                 for tally in &statement.tallying {
                     self.check_numeric_expression(&tally.counter);
                     if let Some(pattern) = &tally.pattern {
-                        self.expression_type(pattern);
+                        self.check_operand_type(pattern, "text");
                     }
                     self.validate_region(&tally.region);
                 }
                 for replace in &statement.replacing {
                     if let Some(pattern) = &replace.pattern {
-                        self.expression_type(pattern);
+                        self.check_operand_type(pattern, "text");
                     }
-                    self.expression_type(&replace.by);
+                    self.check_operand_type(&replace.by, "text");
                     self.validate_region(&replace.region);
                 }
                 if let Some(convert) = &statement.converting {
-                    self.expression_type(&convert.from);
-                    self.expression_type(&convert.to);
+                    self.check_operand_type(&convert.from, "text");
+                    self.check_operand_type(&convert.to, "text");
                     self.validate_region(&convert.region);
                 }
             }
             Statement::Evaluate(statement) => {
                 let subject_type = self.expression_type(&statement.subject);
+                let also_types: Vec<_> = statement
+                    .also_subjects
+                    .iter()
+                    .map(|subject| self.expression_type(subject))
+                    .collect();
                 for when in &statement.whens {
                     for choice in &when.choices {
-                        match choice {
-                            EvaluateChoice::Value(expression) => {
-                                let choice_type = self.expression_type(expression);
-                                self.check_comparable(subject_type, expression, choice_type);
-                            }
-                            EvaluateChoice::Range(first, last) => {
-                                for bound in [first, last] {
-                                    let bound_type = self.expression_type(bound);
-                                    self.check_comparable(subject_type, bound, bound_type);
-                                }
-                            }
-                            EvaluateChoice::Condition(condition) => {
-                                self.validate_condition(condition);
-                            }
-                            EvaluateChoice::Any => {}
+                        self.validate_evaluate_choice(subject_type, choice);
+                    }
+                    for row in &when.also_choices {
+                        for (choice, also_type) in row.iter().zip(&also_types) {
+                            self.validate_evaluate_choice(*also_type, choice);
                         }
                     }
                     self.validate_block(&when.statements);
@@ -591,8 +693,23 @@ impl<'a> SemanticAnalyzer<'a> {
             }
             Statement::Read(statement) => {
                 self.check_file(&statement.file);
-                for expression in statement.into.iter().chain(&statement.key) {
-                    self.expression_type(expression);
+                if let Some(key) = &statement.key {
+                    self.validate_read_key(&statement.file.0, key);
+                }
+                if let Some(into) = &statement.into {
+                    let target_type = self.expression_type(into);
+                    if let Some(target_type) = target_type {
+                        for record_type in self.file_record_types(&statement.file.0) {
+                            if !is_move_compatible(record_type, target_type) {
+                                self.diagnostics.push(errors::incompatible_move(
+                                    data_type_name(record_type),
+                                    data_type_name(target_type),
+                                    statement.span,
+                                ));
+                                break;
+                            }
+                        }
+                    }
                 }
                 self.validate_handlers(&statement.handlers);
             }
@@ -633,6 +750,55 @@ impl<'a> SemanticAnalyzer<'a> {
                     self.expression_type(target);
                 }
             }
+            Statement::Call(statement) => {
+                self.check_operand_type(&statement.program, "text");
+                for argument in &statement.using {
+                    self.expression_type(&argument.expression);
+                }
+                if let Some(returning) = &statement.returning {
+                    self.expression_type(returning);
+                }
+            }
+            Statement::String(statement) => {
+                for source in &statement.sources {
+                    for operand in &source.operands {
+                        self.check_operand_type(operand, "text");
+                    }
+                    if let Some(delimiter) = &source.delimiter {
+                        self.check_operand_type(delimiter, "text");
+                    }
+                }
+                self.check_operand_type(&statement.target, "text");
+                if let Some(pointer) = &statement.pointer {
+                    self.check_numeric_expression(pointer);
+                }
+                self.validate_block(&statement.on_overflow);
+                self.validate_block(&statement.not_on_overflow);
+            }
+            Statement::Unstring(statement) => {
+                self.check_operand_type(&statement.source, "text");
+                for delimiter in &statement.delimiters {
+                    self.check_operand_type(&delimiter.expression, "text");
+                }
+                for target in &statement.targets {
+                    // Numeric DISPLAY receiving fields are valid.
+                    self.expression_type(&target.expression);
+                    if let Some(delimiter) = &target.delimiter_into {
+                        self.check_operand_type(delimiter, "text");
+                    }
+                    if let Some(count) = &target.count_into {
+                        self.check_numeric_expression(count);
+                    }
+                }
+                if let Some(pointer) = &statement.pointer {
+                    self.check_numeric_expression(pointer);
+                }
+                if let Some(tallying) = &statement.tallying {
+                    self.check_numeric_expression(tallying);
+                }
+                self.validate_block(&statement.on_overflow);
+                self.validate_block(&statement.not_on_overflow);
+            }
             Statement::Start(statement) => {
                 self.check_file(&statement.file);
                 if let Some((_, key)) = &statement.key {
@@ -644,9 +810,10 @@ impl<'a> SemanticAnalyzer<'a> {
     }
 
     fn check_paragraph(&mut self, name: &str, span: Span) {
-        if !self.paragraphs.contains(&name.to_ascii_uppercase()) {
+        let name = name.to_ascii_uppercase();
+        if !self.paragraphs.contains(&name) && !self.sections.contains(&name) {
             self.diagnostics
-                .push(errors::undefined_paragraph(name, span));
+                .push(errors::undefined_paragraph(&name, span));
         }
     }
 
@@ -660,8 +827,26 @@ impl<'a> SemanticAnalyzer<'a> {
                 indices,
                 span,
             } => {
-                for index in indices {
+                for (dimension, index) in indices.iter().enumerate() {
                     self.check_numeric_expression(index);
+                    if is_numeric_literal_expression(index)
+                        && numeric_literal_value(index).is_none()
+                    {
+                        self.diagnostics
+                            .push(errors::invalid_subscript_value(expression_span(index)));
+                    }
+                    if let (Some(info), Some(value)) =
+                        (self.item_info(name), numeric_literal_value(index))
+                        && let Some(bound) = info.table_bounds.get(dimension)
+                        && (value < 1 || value > *bound as i128)
+                    {
+                        self.diagnostics.push(errors::subscript_out_of_bounds(
+                            name,
+                            &value.to_string(),
+                            *bound,
+                            *span,
+                        ));
+                    }
                 }
                 let symbol = self.resolve_data_item(name, *span)?;
                 if symbol.kind != SymbolKind::DataItem {
@@ -686,10 +871,12 @@ impl<'a> SemanticAnalyzer<'a> {
             }
             Expression::RefMod {
                 name,
+                base,
                 start,
                 length,
                 span,
             } => {
+                self.check_operand_type(base, "text");
                 self.check_numeric_expression(start);
                 if let Some(length) = length {
                     self.check_numeric_expression(length);
@@ -766,6 +953,148 @@ impl<'a> SemanticAnalyzer<'a> {
         }
     }
 
+    fn check_operand_type(&mut self, expression: &Expression, expected: &str) {
+        if let Some(actual) = self.expression_type(expression)
+            && ((expected == "text" && actual == DataType::Numeric)
+                || (expected == "numeric" && actual != DataType::Numeric))
+        {
+            self.diagnostics.push(errors::invalid_operand_type(
+                expected,
+                actual,
+                expression_span(expression),
+            ));
+        }
+    }
+
+    fn validate_read_key(&mut self, file_name: &str, key: &Expression) {
+        let controls = self
+            .program
+            .environment_division
+            .as_ref()
+            .and_then(|environment| environment.input_output_section.as_ref())
+            .map(|section| {
+                section
+                    .file_controls
+                    .iter()
+                    .filter(|control| control.file_name.eq_ignore_ascii_case(file_name))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let keys = controls
+            .iter()
+            .flat_map(|control| {
+                control
+                    .record_key
+                    .iter()
+                    .chain(
+                        control
+                            .alternate_keys
+                            .iter()
+                            .map(|alternate| &alternate.expression),
+                    )
+                    .chain(&control.relative_key)
+            })
+            .collect::<Vec<_>>();
+        let requested = expression_name(key);
+        let is_declared = requested.is_some_and(|requested| {
+            keys.iter().any(|declared| {
+                expression_name(declared)
+                    .is_some_and(|declared| declared.eq_ignore_ascii_case(requested))
+            })
+        });
+        if !is_declared {
+            self.diagnostics.push(errors::invalid_file_key(
+                &format_expression_name(key),
+                file_name,
+                expression_span(key),
+            ));
+        }
+        self.expression_type(key);
+    }
+
+    fn validate_search_table(&mut self, table: &Expression) {
+        let (name, span, indices) = match table {
+            Expression::Identifier(name, span) => (name, *span, &[][..]),
+            Expression::Subscript {
+                name,
+                indices,
+                span,
+            } => (name, *span, indices.as_slice()),
+            _ => {
+                self.expression_type(table);
+                return;
+            }
+        };
+        if indices.is_empty() {
+            self.expression_type(table);
+        } else {
+            for (dimension, index) in indices.iter().enumerate() {
+                self.check_numeric_expression(index);
+                if is_numeric_literal_expression(index) && numeric_literal_value(index).is_none() {
+                    self.diagnostics
+                        .push(errors::invalid_subscript_value(expression_span(index)));
+                }
+                if let (Some(info), Some(value)) =
+                    (self.item_info(name), numeric_literal_value(index))
+                    && let Some(bound) = info.table_bounds.get(dimension)
+                    && (value < 1 || value > *bound as i128)
+                {
+                    self.diagnostics.push(errors::subscript_out_of_bounds(
+                        name,
+                        &value.to_string(),
+                        *bound,
+                        span,
+                    ));
+                }
+            }
+            if let Some(symbol) = self.resolve_data_item(name, span)
+                && symbol.kind != SymbolKind::DataItem
+            {
+                self.diagnostics
+                    .push(errors::subscript_on_non_table(name, span));
+            }
+        }
+        if let Some(depth) = self.item_info(name).map(|info| info.table_depth) {
+            if depth == 0 {
+                self.diagnostics
+                    .push(errors::search_requires_table(name, span));
+            } else if (indices.is_empty() && depth > 1)
+                || (!indices.is_empty() && indices.len() + 1 != depth)
+            {
+                self.diagnostics.push(errors::subscript_count(
+                    name,
+                    depth.saturating_sub(1),
+                    indices.len(),
+                    span,
+                ));
+            }
+        }
+    }
+
+    fn file_record_types(&self, file_name: &str) -> Vec<DataType> {
+        let Some(file_section) = self
+            .program
+            .data_division
+            .as_ref()
+            .and_then(|division| division.file_section.as_ref())
+        else {
+            return Vec::new();
+        };
+        file_section
+            .file_descriptions
+            .iter()
+            .filter(|file| file.file_name.eq_ignore_ascii_case(file_name))
+            .flat_map(|file| &file.records)
+            .map(|record| {
+                record
+                    .picture
+                    .as_deref()
+                    .map(parse_picture)
+                    .unwrap_or(DataType::Alphanumeric)
+            })
+            .collect()
+    }
+
     fn check_comparable(
         &mut self,
         left_type: Option<DataType>,
@@ -785,8 +1114,80 @@ impl<'a> SemanticAnalyzer<'a> {
         }
     }
 
+    fn validate_evaluate_choice(
+        &mut self,
+        subject_type: Option<DataType>,
+        choice: &EvaluateChoice,
+    ) {
+        match choice {
+            EvaluateChoice::Value(expression) => {
+                let choice_type = self.expression_type(expression);
+                self.check_comparable(subject_type, expression, choice_type);
+            }
+            EvaluateChoice::Range(first, last) => {
+                for bound in [first, last] {
+                    let bound_type = self.expression_type(bound);
+                    self.check_comparable(subject_type, bound, bound_type);
+                }
+            }
+            EvaluateChoice::Condition(condition) => self.validate_condition(condition),
+            EvaluateChoice::Any => {}
+        }
+    }
+
     fn validate_condition(&mut self, condition: &Condition) {
         match condition {
+            Condition::ConditionName {
+                name,
+                indices,
+                span,
+            } => {
+                let (base_name, qualifiers) = split_qualified_name(name);
+                let candidates = self.symbol_table.lookup_all(base_name, Scope::Global);
+                let is_other_symbol = candidates
+                    .iter()
+                    .any(|symbol| symbol.kind != SymbolKind::ConditionName);
+                let matches: Vec<_> = candidates
+                    .iter()
+                    .filter(|symbol| {
+                        symbol.kind == SymbolKind::ConditionName
+                            && qualifiers_match(&symbol.qualifiers, &qualifiers)
+                    })
+                    .cloned()
+                    .collect();
+                let symbol = match matches.as_slice() {
+                    [symbol] => symbol,
+                    [] if is_other_symbol => {
+                        self.diagnostics
+                            .push(errors::not_a_condition_name(name, *span));
+                        return;
+                    }
+                    [] => {
+                        self.diagnostics
+                            .push(errors::undefined_identifier(name, *span));
+                        return;
+                    }
+                    _ => {
+                        self.diagnostics
+                            .push(errors::ambiguous_identifier(name, *span));
+                        return;
+                    }
+                };
+                let parent = symbol.qualifiers.join(" OF ");
+                if indices.is_empty() {
+                    let depth = self.item_info(&parent).map_or(0, |info| info.table_depth);
+                    if depth != 0 {
+                        self.diagnostics
+                            .push(errors::subscript_count(name, depth, 0, *span));
+                    }
+                } else {
+                    self.expression_type(&Expression::Subscript {
+                        name: parent,
+                        indices: indices.clone(),
+                        span: *span,
+                    });
+                }
+            }
             Condition::Relation { left, right, .. } => {
                 let left_type = self.expression_type(left);
                 let right_type = self.expression_type(right);
@@ -856,5 +1257,48 @@ fn expression_span(expression: &Expression) -> Span {
         | Expression::FunctionCall { span, .. }
         | Expression::BinaryOp { span, .. }
         | Expression::UnaryOp { span, .. } => *span,
+    }
+}
+
+fn expression_name(expression: &Expression) -> Option<&str> {
+    match expression {
+        Expression::Identifier(name, _) => Some(name),
+        _ => None,
+    }
+}
+
+fn format_expression_name(expression: &Expression) -> String {
+    expression_name(expression)
+        .unwrap_or("<expression>")
+        .to_string()
+}
+
+fn numeric_literal_value(expression: &Expression) -> Option<i128> {
+    match expression {
+        Expression::NumericLiteral(value, _) => value.parse().ok(),
+        Expression::FigurativeConstant(value, _)
+            if matches!(value.as_str(), "ZERO" | "ZEROS" | "ZEROES") =>
+        {
+            Some(0)
+        }
+        Expression::UnaryOp {
+            op: crate::parser::UnaryOperator::Plus,
+            operand,
+            ..
+        } => numeric_literal_value(operand),
+        Expression::UnaryOp {
+            op: crate::parser::UnaryOperator::Minus,
+            operand,
+            ..
+        } => numeric_literal_value(operand)?.checked_neg(),
+        _ => None,
+    }
+}
+
+fn is_numeric_literal_expression(expression: &Expression) -> bool {
+    match expression {
+        Expression::NumericLiteral(_, _) | Expression::FigurativeConstant(_, _) => true,
+        Expression::UnaryOp { operand, .. } => is_numeric_literal_expression(operand),
+        _ => false,
     }
 }

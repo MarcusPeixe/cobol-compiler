@@ -212,124 +212,130 @@ cobol-examples/prog007_loja.cob:095:044  IDENTIFIER WS-EXIT
 cobol-examples/prog007_loja.cob:095:052  '='
 cobol-examples/prog007_loja.cob:095:054  NUMBER 1
 cobol-examples/prog007_loja.cob:095:055  '.'
-cobol-examples/prog007_loja.cob:097:012  KEYWORD IF
-cobol-examples/prog007_loja.cob:097:015  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:097:039  '='
-cobol-examples/prog007_loja.cob:097:041  NUMBER 0
-cobol-examples/prog007_loja.cob:098:015  IDENTIFIER CLOSE
-cobol-examples/prog007_loja.cob:098:021  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:099:015  IDENTIFIER OPEN
-cobol-examples/prog007_loja.cob:099:020  IDENTIFIER OUTPUT
-cobol-examples/prog007_loja.cob:099:027  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:100:015  KEYWORD IF
-cobol-examples/prog007_loja.cob:100:018  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:100:042  '='
-cobol-examples/prog007_loja.cob:100:044  NUMBER 0
-cobol-examples/prog007_loja.cob:101:018  IDENTIFIER WRITE
-cobol-examples/prog007_loja.cob:101:024  IDENTIFIER REGISTRO-CHAVE
-cobol-examples/prog007_loja.cob:101:039  IDENTIFIER FROM
-cobol-examples/prog007_loja.cob:101:044  IDENTIFIER WS-ULTIMO-PID
-cobol-examples/prog007_loja.cob:102:018  IDENTIFIER CLOSE
-cobol-examples/prog007_loja.cob:102:024  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:103:015  KEYWORD ELSE
-cobol-examples/prog007_loja.cob:104:018  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:104:026  STRING "-- ERRO AO GRAVAR ARQUIVO DE CHAVES -->"
-cobol-examples/prog007_loja.cob:105:026  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:106:015  IDENTIFIER END-IF
-cobol-examples/prog007_loja.cob:107:012  IDENTIFIER END-IF
-cobol-examples/prog007_loja.cob:107:018  '.'
-cobol-examples/prog007_loja.cob:108:012  IDENTIFIER CLOSE
-cobol-examples/prog007_loja.cob:108:018  IDENTIFIER FD-PRODUTOS
-cobol-examples/prog007_loja.cob:108:029  '.'
-cobol-examples/prog007_loja.cob:109:012  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:109:020  STRING "BYE"
-cobol-examples/prog007_loja.cob:110:012  KEYWORD STOP
-cobol-examples/prog007_loja.cob:110:017  KEYWORD RUN
-cobol-examples/prog007_loja.cob:110:020  '.'
-cobol-examples/prog007_loja.cob:112:008  IDENTIFIER 00000-OPEN-FILE-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:112:036  '.'
-cobol-examples/prog007_loja.cob:114:012  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:114:017  NUMBER 0
-cobol-examples/prog007_loja.cob:114:019  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:114:022  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:114:045  '.'
-cobol-examples/prog007_loja.cob:115:012  IDENTIFIER OPEN
-cobol-examples/prog007_loja.cob:115:017  IDENTIFIER INPUT
-cobol-examples/prog007_loja.cob:115:023  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:115:038  '.'
-cobol-examples/prog007_loja.cob:116:012  KEYWORD IF
-cobol-examples/prog007_loja.cob:116:015  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:116:039  '='
-cobol-examples/prog007_loja.cob:116:041  NUMBER 0
-cobol-examples/prog007_loja.cob:117:015  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:117:023  STRING "-- PROG10-001.KEY FOUND"
-cobol-examples/prog007_loja.cob:118:015  IDENTIFIER READ
-cobol-examples/prog007_loja.cob:118:020  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:118:036  IDENTIFIER INTO
-cobol-examples/prog007_loja.cob:118:041  IDENTIFIER WS-ULTIMO-PID
-cobol-examples/prog007_loja.cob:119:012  KEYWORD ELSE
-cobol-examples/prog007_loja.cob:120:012  KEYWORD IF
-cobol-examples/prog007_loja.cob:120:015  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:120:039  '='
-cobol-examples/prog007_loja.cob:120:041  NUMBER 35
-cobol-examples/prog007_loja.cob:121:015  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:121:023  STRING "-- PROG10-001.KEY NOT FOUND - CREATING NEW"
-cobol-examples/prog007_loja.cob:122:015  IDENTIFIER OPEN
-cobol-examples/prog007_loja.cob:122:020  IDENTIFIER OUTPUT
-cobol-examples/prog007_loja.cob:122:027  IDENTIFIER FD-PRODUTOS-KEY
-cobol-examples/prog007_loja.cob:123:015  KEYWORD IF
-cobol-examples/prog007_loja.cob:123:018  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:123:042  '='
-cobol-examples/prog007_loja.cob:123:044  NUMBER 0
-cobol-examples/prog007_loja.cob:124:018  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:124:023  NUMBER 0
-cobol-examples/prog007_loja.cob:124:025  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:124:028  IDENTIFIER WS-ULTIMO-PID
-cobol-examples/prog007_loja.cob:125:015  KEYWORD ELSE
-cobol-examples/prog007_loja.cob:126:018  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:126:026  STRING "-- ERRO AO CRIAR ARQUIVO DE CHAVES -->"
-cobol-examples/prog007_loja.cob:127:026  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:128:018  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:128:023  NUMBER 1
-cobol-examples/prog007_loja.cob:128:025  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:128:028  IDENTIFIER WS-EXIT
-cobol-examples/prog007_loja.cob:129:012  KEYWORD ELSE
-cobol-examples/prog007_loja.cob:130:015  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:130:023  STRING "-- ERRO AO ABRIR ARQUIVO DE CHAVES -->"
-cobol-examples/prog007_loja.cob:131:021  IDENTIFIER WS-FILE-STATUS-PROD-KEY
-cobol-examples/prog007_loja.cob:132:015  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:132:020  NUMBER 1
-cobol-examples/prog007_loja.cob:132:022  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:132:025  IDENTIFIER WS-EXIT
-cobol-examples/prog007_loja.cob:132:032  '.'
-cobol-examples/prog007_loja.cob:134:008  IDENTIFIER 00000-OPEN-FILE-PRODUTOS
-cobol-examples/prog007_loja.cob:134:032  '.'
-cobol-examples/prog007_loja.cob:135:012  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:135:017  NUMBER 0
-cobol-examples/prog007_loja.cob:135:019  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:135:022  IDENTIFIER WS-FILE-STATUS-PROD
-cobol-examples/prog007_loja.cob:135:041  '.'
-cobol-examples/prog007_loja.cob:136:012  IDENTIFIER OPEN
-cobol-examples/prog007_loja.cob:136:017  IDENTIFIER I-O
-cobol-examples/prog007_loja.cob:136:021  IDENTIFIER FD-PRODUTOS
-cobol-examples/prog007_loja.cob:136:032  '.'
-cobol-examples/prog007_loja.cob:138:012  KEYWORD IF
-cobol-examples/prog007_loja.cob:138:015  IDENTIFIER WS-FILE-STATUS-PROD
-cobol-examples/prog007_loja.cob:138:035  '='
-cobol-examples/prog007_loja.cob:138:037  NUMBER 35
-cobol-examples/prog007_loja.cob:139:015  KEYWORD DISPLAY
-cobol-examples/prog007_loja.cob:139:023  STRING "-- PROG10-001.DAT NOT FOUND - CREATING NEW"
-cobol-examples/prog007_loja.cob:140:015  IDENTIFIER OPEN
-cobol-examples/prog007_loja.cob:140:020  IDENTIFIER OUTPUT
-cobol-examples/prog007_loja.cob:140:027  IDENTIFIER FD-PRODUTOS
-cobol-examples/prog007_loja.cob:141:015  KEYWORD IF
-cobol-examples/prog007_loja.cob:141:018  IDENTIFIER WS-FILE-STATUS-PROD
-cobol-examples/prog007_loja.cob:141:038  '='
-cobol-examples/prog007_loja.cob:141:040  NUMBER 0
-cobol-examples/prog007_loja.cob:142:018  KEYWORD MOVE
-cobol-examples/prog007_loja.cob:142:023  NUMBER 0
-cobol-examples/prog007_loja.cob:142:025  IDENTIFIER TO
-cobol-examples/prog007_loja.cob:142:028  IDENTIFIER WS-ULTIMO-PID
+cobol-examples/prog007_loja.cob:097:012  IDENTIFIER CLOSE
+cobol-examples/prog007_loja.cob:097:018  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:097:033  '.'
+cobol-examples/prog007_loja.cob:098:012  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:098:017  IDENTIFIER OUTPUT
+cobol-examples/prog007_loja.cob:098:024  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:098:039  '.'
+cobol-examples/prog007_loja.cob:099:012  IDENTIFIER WRITE
+cobol-examples/prog007_loja.cob:099:018  IDENTIFIER REGISTRO-CHAVE
+cobol-examples/prog007_loja.cob:099:033  IDENTIFIER FROM
+cobol-examples/prog007_loja.cob:099:038  IDENTIFIER WS-ULTIMO-PID
+cobol-examples/prog007_loja.cob:099:051  '.'
+cobol-examples/prog007_loja.cob:100:012  IDENTIFIER CLOSE
+cobol-examples/prog007_loja.cob:100:018  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:100:033  '.'
+cobol-examples/prog007_loja.cob:101:012  IDENTIFIER CLOSE
+cobol-examples/prog007_loja.cob:101:018  IDENTIFIER FD-PRODUTOS
+cobol-examples/prog007_loja.cob:101:029  '.'
+cobol-examples/prog007_loja.cob:102:012  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:102:020  STRING "BYE"
+cobol-examples/prog007_loja.cob:103:012  KEYWORD STOP
+cobol-examples/prog007_loja.cob:103:017  KEYWORD RUN
+cobol-examples/prog007_loja.cob:103:020  '.'
+cobol-examples/prog007_loja.cob:105:008  IDENTIFIER 00000-OPEN-FILE-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:105:036  '.'
+cobol-examples/prog007_loja.cob:107:012  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:107:017  NUMBER 0
+cobol-examples/prog007_loja.cob:107:019  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:107:022  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:107:045  '.'
+cobol-examples/prog007_loja.cob:108:012  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:108:017  IDENTIFIER INPUT
+cobol-examples/prog007_loja.cob:108:023  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:108:038  '.'
+cobol-examples/prog007_loja.cob:109:012  KEYWORD IF
+cobol-examples/prog007_loja.cob:109:015  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:109:039  '='
+cobol-examples/prog007_loja.cob:109:041  NUMBER 0
+cobol-examples/prog007_loja.cob:110:015  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:110:023  STRING "-- PROG10-001.KEY FOUND"
+cobol-examples/prog007_loja.cob:111:015  IDENTIFIER READ
+cobol-examples/prog007_loja.cob:111:020  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:111:036  IDENTIFIER INTO
+cobol-examples/prog007_loja.cob:111:041  IDENTIFIER WS-ULTIMO-PID
+cobol-examples/prog007_loja.cob:112:012  KEYWORD ELSE
+cobol-examples/prog007_loja.cob:113:012  KEYWORD IF
+cobol-examples/prog007_loja.cob:113:015  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:113:039  '='
+cobol-examples/prog007_loja.cob:113:041  NUMBER 35
+cobol-examples/prog007_loja.cob:114:015  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:114:023  STRING "-- PROG10-001.KEY NOT FOUND - CREATING NEW"
+cobol-examples/prog007_loja.cob:115:015  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:115:020  IDENTIFIER OUTPUT
+cobol-examples/prog007_loja.cob:115:027  IDENTIFIER FD-PRODUTOS-KEY
+cobol-examples/prog007_loja.cob:116:015  KEYWORD IF
+cobol-examples/prog007_loja.cob:116:018  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:116:042  '='
+cobol-examples/prog007_loja.cob:116:044  NUMBER 0
+cobol-examples/prog007_loja.cob:117:018  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:117:023  NUMBER 0
+cobol-examples/prog007_loja.cob:117:025  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:117:028  IDENTIFIER WS-ULTIMO-PID
+cobol-examples/prog007_loja.cob:118:015  KEYWORD ELSE
+cobol-examples/prog007_loja.cob:119:018  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:119:026  STRING "-- ERRO AO CRIAR ARQUIVO DE CHAVES -->"
+cobol-examples/prog007_loja.cob:120:026  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:121:018  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:121:023  NUMBER 1
+cobol-examples/prog007_loja.cob:121:025  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:121:028  IDENTIFIER WS-EXIT
+cobol-examples/prog007_loja.cob:122:012  KEYWORD ELSE
+cobol-examples/prog007_loja.cob:123:015  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:123:023  STRING "-- ERRO AO ABRIR ARQUIVO DE CHAVES -->"
+cobol-examples/prog007_loja.cob:124:021  IDENTIFIER WS-FILE-STATUS-PROD-KEY
+cobol-examples/prog007_loja.cob:125:015  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:125:020  NUMBER 1
+cobol-examples/prog007_loja.cob:125:022  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:125:025  IDENTIFIER WS-EXIT
+cobol-examples/prog007_loja.cob:125:032  '.'
+cobol-examples/prog007_loja.cob:127:008  IDENTIFIER 00000-OPEN-FILE-PRODUTOS
+cobol-examples/prog007_loja.cob:127:032  '.'
+cobol-examples/prog007_loja.cob:128:012  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:128:017  NUMBER 0
+cobol-examples/prog007_loja.cob:128:019  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:128:022  IDENTIFIER WS-FILE-STATUS-PROD
+cobol-examples/prog007_loja.cob:128:041  '.'
+cobol-examples/prog007_loja.cob:129:012  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:129:017  IDENTIFIER I-O
+cobol-examples/prog007_loja.cob:129:021  IDENTIFIER FD-PRODUTOS
+cobol-examples/prog007_loja.cob:129:032  '.'
+cobol-examples/prog007_loja.cob:131:012  KEYWORD IF
+cobol-examples/prog007_loja.cob:131:015  IDENTIFIER WS-FILE-STATUS-PROD
+cobol-examples/prog007_loja.cob:131:035  '='
+cobol-examples/prog007_loja.cob:131:037  NUMBER 35
+cobol-examples/prog007_loja.cob:132:015  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:132:023  STRING "-- PROG10-001.DAT NOT FOUND - CREATING NEW"
+cobol-examples/prog007_loja.cob:133:015  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:133:020  IDENTIFIER OUTPUT
+cobol-examples/prog007_loja.cob:133:027  IDENTIFIER FD-PRODUTOS
+cobol-examples/prog007_loja.cob:134:015  KEYWORD IF
+cobol-examples/prog007_loja.cob:134:018  IDENTIFIER WS-FILE-STATUS-PROD
+cobol-examples/prog007_loja.cob:134:038  '='
+cobol-examples/prog007_loja.cob:134:040  NUMBER 0
+cobol-examples/prog007_loja.cob:135:018  IDENTIFIER CLOSE
+cobol-examples/prog007_loja.cob:135:024  IDENTIFIER FD-PRODUTOS
+cobol-examples/prog007_loja.cob:136:018  IDENTIFIER OPEN
+cobol-examples/prog007_loja.cob:136:023  IDENTIFIER I-O
+cobol-examples/prog007_loja.cob:136:027  IDENTIFIER FD-PRODUTOS
+cobol-examples/prog007_loja.cob:137:018  KEYWORD IF
+cobol-examples/prog007_loja.cob:137:021  IDENTIFIER WS-FILE-STATUS-PROD
+cobol-examples/prog007_loja.cob:137:041  '='
+cobol-examples/prog007_loja.cob:137:043  NUMBER 0
+cobol-examples/prog007_loja.cob:138:021  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:138:026  NUMBER 0
+cobol-examples/prog007_loja.cob:138:028  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:138:031  IDENTIFIER WS-ULTIMO-PID
+cobol-examples/prog007_loja.cob:139:018  KEYWORD ELSE
+cobol-examples/prog007_loja.cob:140:021  KEYWORD DISPLAY
+cobol-examples/prog007_loja.cob:140:029  STRING "-- ERRO AO REABRIR ARQUIVO DE DADOS -->"
+cobol-examples/prog007_loja.cob:141:029  IDENTIFIER WS-FILE-STATUS-PROD
+cobol-examples/prog007_loja.cob:142:021  KEYWORD MOVE
+cobol-examples/prog007_loja.cob:142:026  NUMBER 1
+cobol-examples/prog007_loja.cob:142:028  IDENTIFIER TO
+cobol-examples/prog007_loja.cob:142:031  IDENTIFIER WS-EXIT
 cobol-examples/prog007_loja.cob:143:015  KEYWORD ELSE
 cobol-examples/prog007_loja.cob:144:018  KEYWORD DISPLAY
 cobol-examples/prog007_loja.cob:144:026  STRING "-- ERRO AO CRIAR ARQUIVO DE DADOS -->"
@@ -588,5 +594,7 @@ cobol-examples/prog007_loja.cob:237:020  IDENTIFIER PROG007_LOJA
 cobol-examples/prog007_loja.cob:237:032  '.'
 
 DIAGNOSTICS:
+WARNING cobol::source::area_misplacement cobol-examples/prog007_loja.cob:034:011 source line starts at column 11; expected Area B (columns 12-72)
+WARNING cobol::source::area_misplacement cobol-examples/prog007_loja.cob:035:011 source line starts at column 11; expected Area B (columns 12-72)
 WARNING cobol::lexer::underscore_in_identifier cobol-examples/prog007_loja.cob:012:020 identifier 'PROG007_LOJA' contains '_'
 WARNING cobol::lexer::underscore_in_identifier cobol-examples/prog007_loja.cob:237:020 identifier 'PROG007_LOJA' contains '_'

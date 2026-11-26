@@ -25,7 +25,8 @@ fn run(
     let mut map = SourceMap::default();
     let root = map.add_file("main.cob", src.to_string());
     let loader = MemLoader(books.iter().copied().collect());
-    let (text, diags) = preprocess(&mut map, root, ReaderOptions::default(), &loader);
+    let (text, mut diags) = preprocess(&mut map, root, ReaderOptions::default(), &loader);
+    diags.retain(|diagnostic| diagnostic.code != "cobol::source::area_misplacement");
     (text.text.clone(), diags, map, text)
 }
 

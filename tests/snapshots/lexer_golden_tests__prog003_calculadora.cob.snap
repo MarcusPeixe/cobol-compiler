@@ -233,3 +233,10 @@ cobol-examples/prog003_calculadora.cob:083:020  IDENTIFIER CALCULADORA
 cobol-examples/prog003_calculadora.cob:083:031  '.'
 
 DIAGNOSTICS:
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:016:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:017:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:018:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:019:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:020:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:021:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement cobol-examples/prog003_calculadora.cob:022:012 source line starts at column 12; expected Area A (columns 8-11)

@@ -35,7 +35,12 @@ fn test_empty_program() {
 
     let (program, diagnostics) = parse(tokens);
     assert_eq!(program.identification_division.program_id, "TEST");
-    assert!(diagnostics.is_empty());
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "cobol::parser::parse_error"
+            && diagnostic
+                .message
+                .contains("missing mandatory PROCEDURE DIVISION")
+    }));
 }
 
 #[test]
@@ -71,6 +76,18 @@ fn test_identification_division_with_author() {
         },
         Token {
             kind: TokenKind::CommentEntry("John Doe".to_string()),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Period,
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Procedure),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Division),
             span: test_span(),
         },
         Token {
@@ -113,6 +130,18 @@ fn test_program_id_with_explicit_keyword() {
         },
         Token {
             kind: TokenKind::Identifier("MYPROG".to_string()),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Period,
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Procedure),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Division),
             span: test_span(),
         },
         Token {
@@ -187,6 +216,18 @@ fn test_data_division_with_simple_items() {
         },
         Token {
             kind: TokenKind::PictureString("9(5)".to_string()),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Period,
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Procedure),
+            span: test_span(),
+        },
+        Token {
+            kind: TokenKind::Keyword(Keyword::Division),
             span: test_span(),
         },
         Token {

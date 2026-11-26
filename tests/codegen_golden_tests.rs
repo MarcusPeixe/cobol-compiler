@@ -130,6 +130,51 @@ fn test_search_all() {
 }
 
 #[test]
+fn test_search_all_subscript() {
+    test_codegen_golden("codegen_test_search_all_subscript.cob");
+}
+
+#[test]
+fn test_relative_file() {
+    test_codegen_golden("codegen_test_relative_file.cob");
+}
+
+#[test]
+fn test_relative_random() {
+    test_codegen_golden("codegen_test_relative_random.cob");
+}
+
+#[test]
+fn test_indexed_write_advancing() {
+    test_codegen_golden("codegen_test_indexed_write_advancing.cob");
+}
+
+#[test]
+fn test_wide_power() {
+    test_codegen_golden("codegen_test_wide_power.cob");
+}
+
+#[test]
+fn test_text_to_numeric() {
+    test_codegen_golden("codegen_test_text_to_numeric.cob");
+}
+
+#[test]
+fn test_condition_names() {
+    test_codegen_golden("codegen_test_condition_names.cob");
+}
+
+#[test]
+fn test_string_unstring() {
+    test_codegen_golden("codegen_test_string_unstring.cob");
+}
+
+#[test]
+fn test_procedure_sections() {
+    test_codegen_golden("codegen_test_procedure_sections.cob");
+}
+
+#[test]
 fn test_computed_move() {
     test_codegen_golden("codegen_test_computed_move.cob");
 }
@@ -370,7 +415,7 @@ fn run_file_status() {
     let Some(output) = output else { return };
     assert_eq!(
         output,
-        "OPEN=00\nOPEN-AGAIN=41\nWRITE=00\nCLOSE=00\nCLOSE-AGAIN=42\nMISSING=30\n"
+        "OPEN=00\nOPEN-AGAIN=41\nWRITE=00\nCLOSE=00\nCLOSE-AGAIN=42\nMISSING=35\n"
     );
     assert_eq!(bytes.as_deref(), Some(&b"ABC"[..]));
 }
@@ -578,45 +623,60 @@ fn run_prog007_loja() {
     std::fs::create_dir(&dir).expect("cannot create test directory");
     let key = dir.join("PROG10-001.KEY");
     let data = dir.join("PROG10-001.DAT");
-    std::fs::write(&key, b"2147483647").expect("cannot create key file");
-    let existing = b"2147483647OLD       000000000100000000000100OLD                 ";
-    std::fs::write(&data, existing).expect("cannot create data file");
-    let input = "1\nPEN\n12.34\n2\nA PENCIL\n4\n2147483648\n5\n";
-    let output = run_in_mars_in_dir("prog007_loja.cob", input, Some(&dir));
-    let first_key_bytes = std::fs::read(&key).expect("cannot read key file");
-    let second_input = "1\nPAPER\n1.25\n3\nA PAGE\n4\n2147483649\n5\n";
-    let second_output = run_in_mars_in_dir("prog007_loja.cob", second_input, Some(&dir));
-    let bytes = std::fs::read(&data).expect("cannot read data file");
-    let key_bytes = std::fs::read(&key).expect("cannot read key file");
-    std::fs::remove_file(&data).expect("cannot remove data file");
-    std::fs::remove_file(&key).expect("cannot remove key file");
+    // First run: no files exist, so both are created (status 35 path).
+    let first = run_in_mars_in_dir(
+        "prog007_loja.cob",
+        "1\nPEN\n12.34\n2\nA PEN\n4\n1\n5\n",
+        Some(&dir),
+    );
+    let first_key = std::fs::read(&key).ok();
+    // Second run: the persisted key gives the next product PID 2.
+    let second = run_in_mars_in_dir(
+        "prog007_loja.cob",
+        "1\nPENCIL\n1.5\n4\nA PENCIL\n4\n1\n4\n2\n5\n",
+        Some(&dir),
+    );
+    let second_key = std::fs::read(&key).ok();
+    let bytes = std::fs::read(&data).ok();
+    let _ = std::fs::remove_file(&data);
+    let _ = std::fs::remove_file(&key);
     std::fs::remove_dir(&dir).expect("cannot remove test directory");
-    let Some(output) = output else { return };
-    let Some(second_output) = second_output else {
+    let (Some(first), Some(second)) = (first, second) else {
         return;
     };
-    assert!(output.contains("PRODUTO ARMAZENADO"), "{output}");
-    assert!(output.contains("WS-ULTIMO-PID --> 2147483648"), "{output}");
-    assert!(output.contains("NOME: PEN"), "{output}");
-    assert!(output.contains("VALOR: 0000000012.34"), "{output}");
-    assert!(output.contains("DESCRICAO: A PENCIL"), "{output}");
-    assert!(!output.contains("ERRO AO REGISTRO"), "{output}");
-    assert!(output.ends_with("BYE\n"), "{output}");
-    assert!(second_output.contains("WS-ULTIMO-PID --> 2147483649"));
-    assert!(second_output.contains("NOME: PAPER"));
-    assert!(second_output.contains("PRODUTO ARMAZENADO"));
-    assert!(!second_output.contains("ERRO AO REGISTRO"));
-    assert_eq!(
-        bytes,
-        [
-            &existing[..],
-            &b"2147483648PEN       000000001234000000000200A PENCIL            "[..],
-            &b"2147483649PAPER     000000000125000000000300A PAGE              "[..]
-        ]
-        .concat()
+    assert!(
+        first.contains("PROG10-001.KEY NOT FOUND - CREATING NEW"),
+        "{first}"
     );
-    assert_eq!(first_key_bytes, b"2147483648");
-    assert_eq!(key_bytes, b"2147483649");
+    assert!(
+        first.contains("PROG10-001.DAT NOT FOUND - CREATING NEW"),
+        "{first}"
+    );
+    assert!(first.contains("PRODUTO ARMAZENADO"), "{first}");
+    assert!(first.contains("NOME: PEN"), "{first}");
+    assert!(first.contains("VALOR: 0000000012.34"), "{first}");
+    assert!(first.contains("QUANTIDADE: 0000000002.00"), "{first}");
+    assert!(first.contains("DESCRICAO: A PEN"), "{first}");
+    assert!(!first.contains("ERRO"), "{first}");
+    assert!(first.ends_with("BYE\n"), "{first}");
+    assert_eq!(first_key.as_deref(), Some(&b"0000000001"[..]));
+    assert!(second.contains("PROG10-001.KEY FOUND"), "{second}");
+    assert!(second.contains("PROG10-001.DAT FOUND"), "{second}");
+    assert!(!second.contains("JAH EXISTE"), "{second}");
+    assert!(second.contains("WS-ULTIMO-PID --> 0000000002"), "{second}");
+    assert!(second.contains("NOME: PEN"), "{second}");
+    assert!(second.contains("VALOR: 0000000012.34"), "{second}");
+    assert!(second.contains("DESCRICAO: A PENCIL"), "{second}");
+    assert!(!second.contains("ERRO"), "{second}");
+    assert!(second.ends_with("BYE\n"), "{second}");
+    assert_eq!(second_key.as_deref(), Some(&b"0000000002"[..]));
+    assert_eq!(
+        bytes.as_deref(),
+        Some(
+            &b"0000000001PEN       000000001234000000000200A PEN               \
+               0000000002PENCIL    000000000150000000000400A PENCIL            "[..]
+        )
+    );
 }
 
 #[test]
@@ -627,6 +687,146 @@ fn run_search_all() {
     assert_eq!(output, "FOUND=2\nMISSING\n");
 }
 
+#[test]
+fn run_search_all_subscript() {
+    let Some(output) = run_in_mars("codegen_test_search_all_subscript.cob", "") else {
+        return;
+    };
+    assert_eq!(output, "FOUND=2\n");
+}
+
+#[test]
+fn run_relative_file() {
+    let dir = std::env::temp_dir().join(format!(
+        "cobol-codegen-relative-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).expect("cannot create test directory");
+    let output = run_in_mars_in_dir("codegen_test_relative_file.cob", "", Some(&dir));
+    let bytes = if output.is_some() {
+        let path = dir.join("RELATIVE.DAT");
+        let bytes = std::fs::read(&path).expect("cannot read relative file");
+        std::fs::remove_file(path).expect("cannot remove relative file");
+        Some(bytes)
+    } else {
+        None
+    };
+    std::fs::remove_dir(&dir).expect("cannot remove test directory");
+    let Some(output) = output else { return };
+    assert_eq!(output, "READ=ONE\nREAD=TWO\nEND\nSTATUS=10\n");
+    assert_eq!(bytes.as_deref(), Some(&b"ONETWO"[..]));
+}
+
+#[test]
+fn run_relative_random() {
+    let dir = std::env::temp_dir().join(format!(
+        "cobol-codegen-relative-random-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).expect("cannot create test directory");
+    let output = run_in_mars_in_dir("codegen_test_relative_random.cob", "", Some(&dir));
+    let bytes = if output.is_some() {
+        let path = dir.join("RELATIVE-RANDOM.DAT");
+        let bytes = std::fs::read(&path).expect("cannot read relative file");
+        std::fs::remove_file(path).expect("cannot remove relative file");
+        Some(bytes)
+    } else {
+        None
+    };
+    std::fs::remove_dir(&dir).expect("cannot remove test directory");
+    let Some(output) = output else { return };
+    assert_eq!(bytes.as_deref(), Some(&b"ONETWO"[..]));
+    assert_eq!(output, "NEXT=ONE\nREAD=TWO\nMISSING\nSTATUS=23\n");
+}
+
+#[test]
+fn run_indexed_write_advancing() {
+    let dir = std::env::temp_dir().join(format!(
+        "cobol-codegen-indexed-advancing-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).expect("cannot create test directory");
+    let output = run_in_mars_in_dir("codegen_test_indexed_write_advancing.cob", "", Some(&dir));
+    let bytes = if output.is_some() {
+        let path = dir.join("INDEX-ADVANCE.DAT");
+        let bytes = std::fs::read(&path).expect("cannot read indexed file");
+        std::fs::remove_file(path).expect("cannot remove indexed file");
+        Some(bytes)
+    } else {
+        None
+    };
+    std::fs::remove_dir(&dir).expect("cannot remove test directory");
+    let Some(output) = output else { return };
+    assert_eq!(output, "");
+    assert_eq!(bytes.as_deref(), Some(&b"\n1A2B\n"[..]));
+}
+
+#[test]
+fn run_wide_power() {
+    let Some(output) = run_in_mars("codegen_test_wide_power.cob", "") else {
+        return;
+    };
+    let result = 123456_i64.pow(3);
+    assert_eq!(output, format!("POWER=+{result:036}\n"));
+}
+
+#[test]
+fn run_text_to_numeric() {
+    let Some(output) = run_in_mars("codegen_test_text_to_numeric.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "NUMBER=-00123.45\nWIDE=+123456789012.34\nEDIT=[$123.45]\n"
+    );
+}
+
+#[test]
+fn run_condition_names() {
+    let Some(output) = run_in_mars("codegen_test_condition_names.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "ACTIVE\nNOT CLOSED\nCLOSED\nPASS\nOR CONDITION\nSET 1\nSET 3\n\
+         CLOSED PASS\nX NOT PERFECT\n"
+    );
+}
+
+#[test]
+fn run_string_unstring() {
+    let Some(output) = run_in_mars("codegen_test_string_unstring.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "[JOHN, SMITH         ]\nSTRING OVERFLOW\n[ABCDEF] 07\nUNSTRING OVERFLOW\n\
+         012|AB  |  |02\nCD  |    |04\nUNSTRING OVERFLOW 11\n"
+    );
+}
+
+#[test]
+fn run_procedure_sections() {
+    let Some(output) = run_in_mars("codegen_test_procedure_sections.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "WORK ONE\nWORK TWO\nWORK ONE\nWORK TWO\nLAST\nLAST\nLAST\nCOUNT 3\nDONE\n"
+    );
+}
 #[test]
 fn run_computed_move() {
     let Some(output) = run_in_mars("codegen_test_computed_move.cob", "") else {

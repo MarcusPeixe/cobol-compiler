@@ -11,13 +11,19 @@ Program
         PIC: 9
   ProcedureDivision
     Paragraph: MAIN-PARA
-      [0] MOVE
+      [0] CONTINUE
+      [1] MOVE
             from: 1
             to: WS-A
-      [1] DISPLAY
+      [2] UNSTRING WS-A
+            DELIMITED BY SPACE
+            INTO WS-A
+            ON OVERFLOW:
+            NOT ON OVERFLOW:
+      [3] DISPLAY
             WS-A
-      [2] STOP RUN
+      [4] STOP RUN
 
 DIAGNOSTICS:
-ERROR cobol::parser::unsupported_syntax test.cob:008:012 unsupported or unparsed procedure statement: IDENTIFIER CALL
-ERROR cobol::parser::unsupported_syntax test.cob:010:012 unsupported or unparsed procedure statement: IDENTIFIER UNSTRING
+ERROR cobol::parser::unsupported_syntax test.cob:009:012 unsupported or unparsed procedure statement: IDENTIFIER ALTER
+ERROR cobol::parser::unsupported_syntax test.cob:011:012 unsupported or unparsed procedure statement: IDENTIFIER SORT

@@ -5,8 +5,10 @@
        77 WS-A PIC 9.
        PROCEDURE DIVISION.
        MAIN-PARA.
-           CALL "SUB" USING WS-A.
+           CONTINUE.
+           ALTER MAIN-PARA TO PROCEED TO MAIN-PARA.
            MOVE 1 TO WS-A.
+           SORT WS-A ON ASCENDING KEY WS-A.
            UNSTRING WS-A DELIMITED BY SPACE INTO WS-A.
            DISPLAY WS-A.
            STOP RUN.

@@ -82,6 +82,11 @@ fn test_initialize() {
 }
 
 #[test]
+fn test_spec_gap_syntax() {
+    test_parser_golden("parser_test_spec_gaps.cob");
+}
+
+#[test]
 fn test_minimal_program() {
     test_parser_golden("parser_test_minimal_program.cob");
 }

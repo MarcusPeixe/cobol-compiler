@@ -1,6 +1,5 @@
 ---
 source: tests/parser_golden_tests.rs
-assertion_line: 107
 expression: actual
 ---
 Program
@@ -9,5 +8,8 @@ Program
   EnvironmentDivision
     ConfigurationSection
     InputOutputSection
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] STOP RUN
 
 DIAGNOSTICS:

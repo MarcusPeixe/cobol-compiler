@@ -16,6 +16,8 @@ fn item(level: u8, name: &str, picture: Option<&str>, occurs: Option<&str>) -> D
         value: None,
         occurs: occurs.map(str::to_string),
         indexed_by: Vec::new(),
+        redefines: None,
+        condition_names: Vec::new(),
         children: Vec::new(),
     }
 }
@@ -73,6 +75,22 @@ fn groups_sum_children_and_occurs_multiplies() {
     assert_eq!(layout.find("ROOT").unwrap().size, 40);
     assert_eq!(layout.find("COUNTER").unwrap().offset, 40);
     assert_eq!(layout.working_storage_size, 43);
+}
+
+#[test]
+fn redefines_overlay_the_target_storage() {
+    let mut redefining = item(1, "ALTERNATE", Some("X(8)"), None);
+    redefining.redefines = Some("ORIGINAL".to_string());
+    let layout = compute_layout(Some(&division(vec![
+        item(1, "ORIGINAL", Some("9(4)"), None),
+        redefining,
+        item(1, "AFTER", Some("X(2)"), None),
+    ])));
+
+    assert_eq!(layout.find("ORIGINAL").unwrap().offset, 0);
+    assert_eq!(layout.find("ALTERNATE").unwrap().offset, 0);
+    assert_eq!(layout.find("AFTER").unwrap().offset, 8);
+    assert_eq!(layout.working_storage_size, 10);
 }
 
 #[test]

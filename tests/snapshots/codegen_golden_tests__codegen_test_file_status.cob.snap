@@ -28,26 +28,28 @@ lit_1:
 lit_2:
     .asciiz "30"
 lit_3:
-    .asciiz "41"
+    .asciiz "35"
 lit_4:
-    .asciiz "OPEN="
+    .asciiz "41"
 lit_5:
-    .asciiz "OPEN-AGAIN="
+    .asciiz "OPEN="
 lit_6:
-    .asciiz "ABC"
+    .asciiz "OPEN-AGAIN="
 lit_7:
-    .asciiz "48"
+    .asciiz "ABC"
 lit_8:
-    .asciiz "WRITE="
+    .asciiz "48"
 lit_9:
-    .asciiz "42"
+    .asciiz "WRITE="
 lit_10:
-    .asciiz "CLOSE="
+    .asciiz "42"
 lit_11:
-    .asciiz "CLOSE-AGAIN="
+    .asciiz "CLOSE="
 lit_12:
-    .asciiz "MISSING/STATUS.TXT"
+    .asciiz "CLOSE-AGAIN="
 lit_13:
+    .asciiz "MISSING/STATUS.TXT"
+lit_14:
     .asciiz "MISSING="
     .text
     .globl main
@@ -56,7 +58,7 @@ para_0_MAIN_PARA:
     la $a0, lit_0
     li $a1, 10
     lw $t0, file_fd_0
-    bgez $t0, open_already_open_7
+    bgez $t0, open_already_open_8
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
@@ -106,8 +108,23 @@ filename_terminate_4:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_6
+    j open_done_7
 open_failed_5:
+    li $t0, 3
+fd_release_9:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_11
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_10
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_10
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_10:
+    addiu $t0, $t0, 1
+    j fd_release_9
+fd_release_end_11:
     la $a0, lit_2
     li $a1, 2
     addiu $sp, $sp, -8
@@ -121,8 +138,23 @@ open_failed_5:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_6
-open_already_open_7:
+    j open_done_7
+open_not_found_6:
+    li $t0, 3
+fd_release_12:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_14
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_13
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_13
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_13:
+    addiu $t0, $t0, 1
+    j fd_release_12
+fd_release_end_14:
     la $a0, lit_3
     li $a1, 2
     addiu $sp, $sp, -8
@@ -136,8 +168,23 @@ open_already_open_7:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-open_done_6:
+    j open_done_7
+open_already_open_8:
     la $a0, lit_4
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+open_done_7:
+    la $a0, lit_5
     li $v0, 4
     syscall
     la $a0, ws
@@ -149,33 +196,33 @@ open_done_6:
     la $a0, lit_0
     li $a1, 10
     lw $t0, file_fd_0
-    bgez $t0, open_already_open_14
+    bgez $t0, open_already_open_22
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-filename_copy_8:
-    beqz $t2, filename_end_9
+filename_copy_15:
+    beqz $t2, filename_end_16
     lbu $t4, 0($t1)
-    beqz $t4, filename_end_9
+    beqz $t4, filename_end_16
     li $t5, 255
-    bge $t3, $t5, open_failed_12
+    bge $t3, $t5, open_failed_19
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j filename_copy_8
-filename_end_9:
-filename_trim_10:
-    beqz $t3, filename_terminate_11
+    j filename_copy_15
+filename_end_16:
+filename_trim_17:
+    beqz $t3, filename_terminate_18
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, filename_terminate_11
+    bne $t4, $t5, filename_terminate_18
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j filename_trim_10
-filename_terminate_11:
+    j filename_trim_17
+filename_terminate_18:
     sb $zero, 0($t0)
     la $a0, tmp_buf
     li $a1, 1
@@ -183,7 +230,7 @@ filename_terminate_11:
     li $v0, 13
     syscall
     sw $v0, file_fd_0
-    bltz $v0, open_failed_12
+    bltz $v0, open_failed_19
     li $t0, 2
     sw $t0, file_mode_0
     la $a0, lit_1
@@ -199,8 +246,23 @@ filename_terminate_11:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_13
-open_failed_12:
+    j open_done_21
+open_failed_19:
+    li $t0, 3
+fd_release_23:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_25
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_24
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_24
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_24:
+    addiu $t0, $t0, 1
+    j fd_release_23
+fd_release_end_25:
     la $a0, lit_2
     li $a1, 2
     addiu $sp, $sp, -8
@@ -214,8 +276,23 @@ open_failed_12:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_13
-open_already_open_14:
+    j open_done_21
+open_not_found_20:
+    li $t0, 3
+fd_release_26:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_28
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_27
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_27
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_27:
+    addiu $t0, $t0, 1
+    j fd_release_26
+fd_release_end_28:
     la $a0, lit_3
     li $a1, 2
     addiu $sp, $sp, -8
@@ -229,8 +306,23 @@ open_already_open_14:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-open_done_13:
-    la $a0, lit_5
+    j open_done_21
+open_already_open_22:
+    la $a0, lit_4
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+open_done_21:
+    la $a0, lit_6
     li $v0, 4
     syscall
     la $a0, ws
@@ -239,7 +331,7 @@ open_done_13:
     li $a0, 10
     li $v0, 11
     syscall
-    la $a0, lit_6
+    la $a0, lit_7
     li $a1, 3
     addiu $sp, $sp, -8
     sw $a0, 0($sp)
@@ -254,7 +346,7 @@ open_done_13:
     jal rt_copy_pad
     lw $t0, file_mode_0
     li $t1, 2
-    bne $t0, $t1, write_bad_mode_16
+    bne $t0, $t1, write_bad_mode_30
     la $a0, file_buf_0
     li $a1, 3
     move $a1, $a0
@@ -263,7 +355,7 @@ open_done_13:
     li $v0, 15
     syscall
     li $t0, 3
-    bne $v0, $t0, write_failed_15
+    bne $v0, $t0, write_failed_29
     la $a0, lit_1
     li $a1, 2
     addiu $sp, $sp, -8
@@ -277,8 +369,8 @@ open_done_13:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j write_done_17
-write_failed_15:
+    j write_done_31
+write_failed_29:
     la $a0, lit_2
     li $a1, 2
     addiu $sp, $sp, -8
@@ -292,23 +384,23 @@ write_failed_15:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j write_done_17
-write_bad_mode_16:
-    la $a0, lit_7
-    li $a1, 2
-    addiu $sp, $sp, -8
-    sw $a0, 0($sp)
-    sw $a1, 4($sp)
-    la $a0, ws
-    li $a1, 2
-    move $a2, $a0
-    move $a3, $a1
-    lw $a0, 0($sp)
-    lw $a1, 4($sp)
-    addiu $sp, $sp, 8
-    jal rt_copy_pad
-write_done_17:
+    j write_done_31
+write_bad_mode_30:
     la $a0, lit_8
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+write_done_31:
+    la $a0, lit_9
     li $v0, 4
     syscall
     la $a0, ws
@@ -318,7 +410,7 @@ write_done_17:
     li $v0, 11
     syscall
     lw $a0, file_fd_0
-    bltz $a0, close_failed_18
+    bltz $a0, close_failed_32
     li $v0, 16
     syscall
     li $t0, -1
@@ -337,39 +429,9 @@ write_done_17:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j close_done_19
-close_failed_18:
-    la $a0, lit_9
-    li $a1, 2
-    addiu $sp, $sp, -8
-    sw $a0, 0($sp)
-    sw $a1, 4($sp)
-    la $a0, ws
-    li $a1, 2
-    move $a2, $a0
-    move $a3, $a1
-    lw $a0, 0($sp)
-    lw $a1, 4($sp)
-    addiu $sp, $sp, 8
-    jal rt_copy_pad
-close_done_19:
+    j close_done_33
+close_failed_32:
     la $a0, lit_10
-    li $v0, 4
-    syscall
-    la $a0, ws
-    li $a1, 2
-    jal rt_print
-    li $a0, 10
-    li $v0, 11
-    syscall
-    lw $a0, file_fd_0
-    bltz $a0, close_failed_20
-    li $v0, 16
-    syscall
-    li $t0, -1
-    sw $t0, file_fd_0
-    sw $zero, file_mode_0
-    la $a0, lit_1
     li $a1, 2
     addiu $sp, $sp, -8
     sw $a0, 0($sp)
@@ -382,22 +444,7 @@ close_done_19:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j close_done_21
-close_failed_20:
-    la $a0, lit_9
-    li $a1, 2
-    addiu $sp, $sp, -8
-    sw $a0, 0($sp)
-    sw $a1, 4($sp)
-    la $a0, ws
-    li $a1, 2
-    move $a2, $a0
-    move $a3, $a1
-    lw $a0, 0($sp)
-    lw $a1, 4($sp)
-    addiu $sp, $sp, 8
-    jal rt_copy_pad
-close_done_21:
+close_done_33:
     la $a0, lit_11
     li $v0, 4
     syscall
@@ -407,36 +454,81 @@ close_done_21:
     li $a0, 10
     li $v0, 11
     syscall
+    lw $a0, file_fd_0
+    bltz $a0, close_failed_34
+    li $v0, 16
+    syscall
+    li $t0, -1
+    sw $t0, file_fd_0
+    sw $zero, file_mode_0
+    la $a0, lit_1
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+    j close_done_35
+close_failed_34:
+    la $a0, lit_10
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+close_done_35:
     la $a0, lit_12
+    li $v0, 4
+    syscall
+    la $a0, ws
+    li $a1, 2
+    jal rt_print
+    li $a0, 10
+    li $v0, 11
+    syscall
+    la $a0, lit_13
     li $a1, 18
     lw $t0, file_fd_1
-    bgez $t0, open_already_open_28
+    bgez $t0, open_already_open_43
     la $t0, tmp_buf
     move $t1, $a0
     move $t2, $a1
     li $t3, 0
-filename_copy_22:
-    beqz $t2, filename_end_23
+filename_copy_36:
+    beqz $t2, filename_end_37
     lbu $t4, 0($t1)
-    beqz $t4, filename_end_23
+    beqz $t4, filename_end_37
     li $t5, 255
-    bge $t3, $t5, open_failed_26
+    bge $t3, $t5, open_failed_40
     sb $t4, 0($t0)
     addiu $t0, $t0, 1
     addiu $t1, $t1, 1
     addiu $t2, $t2, -1
     addiu $t3, $t3, 1
-    j filename_copy_22
-filename_end_23:
-filename_trim_24:
-    beqz $t3, filename_terminate_25
+    j filename_copy_36
+filename_end_37:
+filename_trim_38:
+    beqz $t3, filename_terminate_39
     lbu $t4, -1($t0)
     li $t5, 32
-    bne $t4, $t5, filename_terminate_25
+    bne $t4, $t5, filename_terminate_39
     addiu $t0, $t0, -1
     addiu $t3, $t3, -1
-    j filename_trim_24
-filename_terminate_25:
+    j filename_trim_38
+filename_terminate_39:
     sb $zero, 0($t0)
     la $a0, tmp_buf
     li $a1, 0
@@ -444,7 +536,7 @@ filename_terminate_25:
     li $v0, 13
     syscall
     sw $v0, file_fd_1
-    bltz $v0, open_failed_26
+    bltz $v0, open_not_found_41
     li $t0, 1
     sw $t0, file_mode_1
     la $a0, lit_1
@@ -460,8 +552,23 @@ filename_terminate_25:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_27
-open_failed_26:
+    j open_done_42
+open_failed_40:
+    li $t0, 3
+fd_release_44:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_46
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_45
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_45
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_45:
+    addiu $t0, $t0, 1
+    j fd_release_44
+fd_release_end_46:
     la $a0, lit_2
     li $a1, 2
     addiu $sp, $sp, -8
@@ -475,8 +582,23 @@ open_failed_26:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-    j open_done_27
-open_already_open_28:
+    j open_done_42
+open_not_found_41:
+    li $t0, 3
+fd_release_47:
+    li $t1, 32
+    bge $t0, $t1, fd_release_end_49
+    lw $t1, file_fd_0
+    beq $t0, $t1, fd_release_next_48
+    lw $t1, file_fd_1
+    beq $t0, $t1, fd_release_next_48
+    move $a0, $t0
+    li $v0, 16
+    syscall
+fd_release_next_48:
+    addiu $t0, $t0, 1
+    j fd_release_47
+fd_release_end_49:
     la $a0, lit_3
     li $a1, 2
     addiu $sp, $sp, -8
@@ -490,8 +612,23 @@ open_already_open_28:
     lw $a1, 4($sp)
     addiu $sp, $sp, 8
     jal rt_copy_pad
-open_done_27:
-    la $a0, lit_13
+    j open_done_42
+open_already_open_43:
+    la $a0, lit_4
+    li $a1, 2
+    addiu $sp, $sp, -8
+    sw $a0, 0($sp)
+    sw $a1, 4($sp)
+    la $a0, ws
+    li $a1, 2
+    move $a2, $a0
+    move $a3, $a1
+    lw $a0, 0($sp)
+    lw $a1, 4($sp)
+    addiu $sp, $sp, 8
+    jal rt_copy_pad
+open_done_42:
+    la $a0, lit_14
     li $v0, 4
     syscall
     la $a0, ws

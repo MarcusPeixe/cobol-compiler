@@ -194,3 +194,9 @@ Program
       [54] STOP RUN
 
 DIAGNOSTICS:
+WARNING cobol::source::area_misplacement test.cob:016:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:017:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:018:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:019:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:020:012 source line starts at column 12; expected Area A (columns 8-11)
+WARNING cobol::source::area_misplacement test.cob:022:012 source line starts at column 12; expected Area A (columns 8-11)
