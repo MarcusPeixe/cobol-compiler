@@ -4,19 +4,19 @@ Volatile project state. Rules and decisions are in [AGENTS.md](AGENTS.md); updat
 
 | Phase | Status |
 | --- | --- |
-| 1. Lexer (with fixed-format reader and `COPY` preprocessor) | Done (unit tests, Area A/B warnings, golden test over the 7 examples) |
-| 2. Parser | Done (27 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
-| 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 17 golden tests via `insta` snapshots) |
-| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); `compile` CLI; 72 codegen tests: asm goldens and Mars end-to-end runs) |
+| 1. Lexer (with fixed-format reader and `COPY` preprocessor) | Done (unit tests, Area A/B warnings, 8 `insta` golden tests over the 7 examples and `lexer_test_failure.cob`) |
+| 2. Parser | Done (28 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
+| 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 18 golden tests via `insta` snapshots) |
+| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); `compile` CLI; 73 codegen tests: asm goldens, error snapshot, and Mars end-to-end runs) |
 
-Test totals: 144 library unit tests, 7 lexer golden, 27 parser golden, 17 semantic golden, 72 codegen (`cargo test`).
+Test totals: 144 library unit tests, 8 lexer golden, 28 parser golden, 18 semantic golden, 73 codegen (`cargo test`).
 
 ## Deliverables
 
-- `typst-src/lexer-report.typ` (Portuguese Typst report source); its compiled PDF is `documents/lexer-report.pdf`. Conclusion written. Still placeholders for the user: authors, AI tools used, and any test/error outputs not yet pasted.
-- **Parser:** Complete AST with all divisions/sections/fields/statements, including procedure sections, level-88 condition names, `REDEFINES`, `EVALUATE ... ALSO`, `PERFORM ... AFTER`, `STRING`/`UNSTRING`, `CALL`, `CONTINUE`/`EXIT`. Recovery is covered by `parser_test_unsupported_recovery.cob` (`ALTER`, `SORT`).
-- **Semantic analysis:** `src/semantic/`, CLI `cobol-compiler analyze <file> [-I dir]...`. Goldens include the AST, symbol table, storage layout (with `REDEFINES` overlays) and diagnostics.
-- **Code generation:** direct AST → MIPS (no IR), `cobol-compiler compile <file> [-o out.asm] [--run]`.
+- `typst-src/lexer-report.typ` (Portuguese Typst report source) and its compiled PDF `documents/lexer-report.pdf` (complete).
+- **Parser:** Complete AST with all divisions/sections/fields/statements, including procedure sections, level-88 condition names, `REDEFINES`, `EVALUATE ... ALSO`, `PERFORM ... AFTER`, `STRING`/`UNSTRING`, `CALL`, `CONTINUE`/`EXIT`. Recovery and error reporting are covered by `parser_test_unsupported_recovery.cob` (`ALTER`, `SORT`) and `parser_test_failure.cob`.
+- **Semantic analysis:** `src/semantic/`, CLI `cobol-compiler analyze <file> [-I dir]... [--debug-lines]`. Goldens include the AST, symbol table, storage layout (with `REDEFINES` overlays) and diagnostics.
+- **Code generation:** direct AST → MIPS (no IR), `cobol-compiler compile <file> [-I dir]... [--debug-lines] [-o out.asm] [--run]`.
 
 ## Next steps
 
@@ -33,4 +33,4 @@ Test totals: 144 library unit tests, 7 lexer golden, 27 parser golden, 17 semant
 ## Open questions
 
 - `COPY ... REPLACING`, `REPLACE`, `ROUNDED`, and procedure-local scopes are not implemented.
-- Phase 4 backend is MIPS assembly for MARS (`Mars` in the dev shell). Storage layout is DISPLAY-only, one byte per position. See [AGENTS.md](AGENTS.md) for implemented codegen and its limits.
+- Decided architecture (see [AGENTS.md](AGENTS.md)): Phase 4 backend is MIPS assembly for MARS (`Mars` in the dev shell), and storage layout is DISPLAY-only, one byte per position.

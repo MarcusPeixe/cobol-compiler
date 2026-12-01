@@ -36,10 +36,10 @@ If you get "cargo: command not found", you're not in the Nix shell. Run `nix dev
 
 The compiler is built in phases:
 
-1. **Lexer** (src/lexer/) — Tokenizes fixed-format COBOL. Includes fixed-format reader and COPY preprocessor.
-2. **Parser** (src/parser/) — Builds an AST from tokens. Handles context-sensitive words and semantic grouping.
-3. **Semantic Analysis** (not started) — Type checking, identifier uniqueness, control flow validation.
-4. **Code Generation** (not started) — Backends (C translation or bytecode) chosen later.
+1. **Lexer** (`src/lexer/`) — Tokenizes fixed-format COBOL. Includes fixed-format reader (`src/source/`) and `COPY` preprocessor (`src/preprocess/`).
+2. **Parser** (`src/parser/`) — Builds an AST from tokens. Handles context-sensitive words and semantic grouping.
+3. **Semantic Analysis** (`src/semantic/`) — Type checking, identifier uniqueness, control flow validation, and DISPLAY storage layout.
+4. **Code Generation** (`src/codegen/`) — Direct AST-to-MIPS assembly generation for the MARS simulator (`Mars`).
 
 Each phase is its own module with:
 - `mod.rs` — Public API and module structure
@@ -160,7 +160,7 @@ Declare this module at the bottom of `mod.rs` with `#[cfg(test)] mod tests;`.
 - **CLI/main** (`src/main.rs`): Use `anyhow` for ergonomic error handling
 - **Rendering**: Use `miette` for pretty error display on stderr
 
-Every diagnostic is a `diagnostics::Diagnostic` with a stable code like `cobol::parser::undefined_identifier`.
+Every diagnostic is a `diagnostics::Diagnostic` with a stable code like `cobol::semantic::undefined_identifier`.
 
 ## Gotchas
 

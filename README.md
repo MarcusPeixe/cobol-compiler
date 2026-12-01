@@ -9,7 +9,7 @@ A COBOL compiler written in Rust, built in phases. The language specification is
 | Fixed-format source reader, `COPY` preprocessor, and lexer | Complete |
 | Parser | Complete |
 | Semantic analysis | Complete |
-| Code generation (MIPS for MARS) | In progress |
+| Code generation (MIPS for MARS) | Complete |
 
 The pipeline is: fixed-format source reader -> `COPY` expansion -> lexer -> parser -> semantic analysis -> MIPS code generation.
 Code generation translates the analyzed AST directly to MIPS for MARS; there is no intermediate representation. The implementation is a substantial COBOL subset, not a complete COBOL compiler. Current support and remaining work are tracked in [STATUS.md](STATUS.md) and [AGENTS.md](AGENTS.md).
@@ -23,7 +23,7 @@ cargo run -- compile prog.cob -o prog.asm   # then: Mars nc prog.asm
 
 ## Setup
 
-The Rust toolchain is provided by the Nix flake:
+The Rust toolchain (`rustc`, `cargo`, `clippy`, `rustfmt`, `rust-analyzer`), `mars-mips` (`Mars`), and `typst` are provided by the Nix flake:
 
 ```sh
 nix develop
@@ -42,12 +42,14 @@ cargo run -- compile <FILE> [-I <DIR>]... [--debug-lines] [-o <FILE>] [--run]
 | --- | --- |
 | `-I`, `--include <DIR>` | Extra directory to search for `COPY` books. Can be repeated. The source file's own directory is always searched first. |
 | `--debug-lines` | Compile lines with `D` in column 7 instead of skipping them. |
+| `-o`, `--output <FILE>` | (`compile` only) Write the generated MIPS assembly to `<FILE>` instead of stdout. |
+| `--run` | (`compile` only) Execute the generated assembly with `Mars nc` (requires `Mars` on `PATH`). |
 
 The subcommands are:
 
 - `lex`: preprocesses and tokenizes a fixed-format source file, printing one token per line.
 - `parse`: parses the source and prints a complete pretty-printed AST.
-- `analyze`: parses the source and prints the AST, symbol table, and diagnostics.
+- `analyze`: parses the source and prints the AST, symbol table, storage layout, and diagnostics.
 - `compile`: runs parsing and semantic analysis, generates MARS MIPS assembly, and writes it to stdout or `-o`. Use `--run` to execute it with `Mars nc`.
 
 Try the lexer on the included example:
@@ -56,11 +58,11 @@ Try the lexer on the included example:
 cargo run -- lex misc/example.cob
 ```
 
-Lex output is printed as `file:line:column  TOKEN`:
+Lex output is printed as `file:LLL:CCC  TOKEN` (zero-padded line and column, separated by two spaces):
 
 ```
-misc/example.cob:2:8	IDENTIFIER PROGRAM-ID
-misc/example.cob:11:20	STRING "HELLO, "
+misc/example.cob:002:008  IDENTIFIER PROGRAM-ID
+misc/example.cob:011:020  STRING "HELLO, "
 ```
 
 Compiler diagnostics are shown on stderr with the offending source highlighted. Commands exit with a non-zero status if an error occurs.
@@ -86,13 +88,15 @@ Golden tests use [insta](https://insta.rs/) snapshots in `tests/parser_golden_te
 
 Additional validation covers table subscript shape and constant bounds, file record/key and `READ ... INTO` compatibility, and operand categories for `INSPECT` and `SET`.
 
-The output includes the original AST and a symbol-table summary. Semantic diagnostics use the shared source-spanned diagnostic system, and analysis continues after errors.
+The output includes the original AST, a symbol-table summary, and the DISPLAY storage layout. Semantic diagnostics use the shared source-spanned diagnostic system, and analysis continues after errors.
 
 Semantic golden tests use [insta](https://insta.rs/) snapshots in `tests/semantic_golden_tests.rs`. Focused fixtures use the `semantic_test_*.cob` naming convention in `cobol-examples/`.
 
 ## Code generation
 
 The backend emits MIPS assembly for the MARS simulator. Working storage is represented in DISPLAY format, and the generator walks the analyzed AST directly rather than lowering to an IR. It supports the tested arithmetic (including wide DISPLAY numbers), control flow (paragraphs, sections, condition names), table operations, `SEARCH`/`SEARCH ALL`, `INSPECT`, `STRING`/`UNSTRING`, initialization, numeric editing, and sequential, indexed, and relative file operations described in [AGENTS.md](AGENTS.md). `CALL` is not generated; see [STATUS.md](STATUS.md) for the remaining limitations.
+
+Code generation tests live in `tests/codegen_golden_tests.rs`, combining [insta](https://insta.rs/) `.asm` snapshots (`codegen_test_*.cob` and `prog001`–`prog007`) with `run_*` end-to-end tests that execute `Mars nc` (skipping automatically if `Mars` is not on `PATH`).
 
 ## Source format
 
@@ -122,9 +126,9 @@ cargo clippy --all-targets
 cargo fmt --check
 ```
 
-Before submitting a change, also run `cargo fmt`, `cargo clippy --all-targets` (warning-free), and `cargo test`.
+Before submitting a change, also run `cargo fmt`, `cargo clippy --all-targets` (warning-free), and `cargo test`. When `Mars` is on `PATH` (as inside `nix develop`), `cargo test` also runs the MIPS end-to-end tests.
 
-Golden snapshot changes must be reviewed with the `insta` commands:
+Golden snapshot changes must be reviewed with the `insta` commands (requires `cargo-insta`, which is not bundled in `flake.nix`):
 
 ```sh
 cargo insta test
