@@ -460,17 +460,7 @@ fn collect_perform_ends(statements: &[Statement], ends: &mut HashSet<String>) {
 }
 
 pub(crate) fn expression_span(expression: &Expression) -> Span {
-    match expression {
-        Expression::Identifier(_, span)
-        | Expression::NumericLiteral(_, span)
-        | Expression::StringLiteral(_, span)
-        | Expression::FigurativeConstant(_, span)
-        | Expression::Subscript { span, .. }
-        | Expression::RefMod { span, .. }
-        | Expression::FunctionCall { span, .. }
-        | Expression::BinaryOp { span, .. }
-        | Expression::UnaryOp { span, .. } => *span,
-    }
+    expression.span()
 }
 
 #[cfg(test)]

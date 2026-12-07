@@ -1247,17 +1247,7 @@ fn is_arithmetic_operator(operator: BinaryOperator) -> bool {
 }
 
 fn expression_span(expression: &Expression) -> Span {
-    match expression {
-        Expression::Identifier(_, span)
-        | Expression::NumericLiteral(_, span)
-        | Expression::StringLiteral(_, span)
-        | Expression::FigurativeConstant(_, span) => *span,
-        Expression::Subscript { span, .. }
-        | Expression::RefMod { span, .. }
-        | Expression::FunctionCall { span, .. }
-        | Expression::BinaryOp { span, .. }
-        | Expression::UnaryOp { span, .. } => *span,
-    }
+    expression.span()
 }
 
 fn expression_name(expression: &Expression) -> Option<&str> {
