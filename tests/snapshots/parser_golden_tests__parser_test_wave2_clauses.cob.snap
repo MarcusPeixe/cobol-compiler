@@ -1,0 +1,60 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: WAVE2-CLAUSES
+  EnvironmentDivision
+    ConfigurationSection
+      SPECIAL-NAMES: IDENTIFIER DECIMAL-POINT IDENTIFIER IS IDENTIFIER COMMA
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-DASH
+        PIC: X(5)
+        VALUE: ALL "-"
+      DataItem (level 1): WS-RATE
+        PIC: 9(2)V99
+        USAGE: COMP-3
+        VALUE: 5.37
+      DataItem (level 1): WS-STATE
+        PIC: X
+        VALUE: "N"
+        CONDITION-NAME: ST-OK VALUE "Y"
+      DataItem (level 1): WS-TBL
+        DataItem (level 5): WS-ROW
+          OCCURS: 3
+          ASCENDING KEY: WS-K
+          INDEXED BY: IDX
+          DataItem (level 10): WS-K
+            PIC: 9(2)
+            USAGE: COMP
+  ProcedureDivision
+    [0] IF
+          condition: WS-RATE = 5.37 OR WS-K(1) IS NUMERIC
+          then:
+            [0] SET
+                  targets: ST-OK
+                  to: TRUE
+            [1] COMPUTE
+                  target: WS-K(1)
+                  expression: FUNCTION LENGTH(WS-DASH)
+    [1] PERFORM
+          inline
+          varying: IDX from 1 by 1
+          until: IDX > 3
+          body:
+            [0] IF
+                  condition: IDX = 2
+                  then:
+                    [0] EXIT PERFORM CYCLE
+            [1] IF
+                  condition: IDX = 3
+                  then:
+                    [0] EXIT PERFORM
+    [2] INITIALIZE
+          targets: WS-TBL
+          replacing NUMERIC by 0
+    [3] STOP RUN
+
+DIAGNOSTICS:

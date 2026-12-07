@@ -89,9 +89,18 @@ impl Generator<'_> {
         let load_failed = self.new_label("idx_load_failed");
         let already = self.new_label("idx_open_already");
         let done = self.new_label("idx_open_done");
-        self.emit(format!("lw $t0, file_fd_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        let path_label = self.file_sym("path", number);
+        let index_label = self.file_sym("index", number);
+        let cursor_label = self.file_sym("cursor", number);
+        let cursor_pending_label = self.file_sym("cursor_pending", number);
+        let cursor_offset_label = self.file_sym("cursor_offset", number);
+        let cursor_length_label = self.file_sym("cursor_length", number);
+        let cursor_signed_label = self.file_sym("cursor_signed", number);
+        self.emit(format!("lw $t0, {fd_label}"));
         self.emit(format!("bgez $t0, {already}"));
-        self.emit(format!("la $t0, file_path_{number}"));
+        self.emit(format!("la $t0, {path_label}"));
         self.emit("move $t1, $a0");
         self.emit("move $t2, $a1");
         self.emit("li $t3, 0");
@@ -117,43 +126,43 @@ impl Generator<'_> {
         self.emit(format!("j {trim}"));
         self.label(&terminate);
         self.emit("sb $zero, 0($t0)");
-        self.emit(format!("la $a0, file_path_{number}"));
+        self.emit(format!("la $a0, {path_label}"));
         self.emit(format!("li $a1, {flags}"));
         self.emit("li $a2, 0");
         self.emit("li $v0, 13");
         self.emit("syscall");
-        self.emit(format!("sw $v0, file_fd_{number}"));
+        self.emit(format!("sw $v0, {fd_label}"));
         self.emit(format!(
             "bltz $v0, {}",
             if flags == 0 { &not_found } else { &failed }
         ));
-        self.emit(format!("sw $zero, file_index_{number}"));
-        self.emit(format!("sw $zero, file_cursor_{number}"));
-        self.emit(format!("sw $zero, file_cursor_pending_{number}"));
+        self.emit(format!("sw $zero, {index_label}"));
+        self.emit(format!("sw $zero, {cursor_label}"));
+        self.emit(format!("sw $zero, {cursor_pending_label}"));
         if let Some((offset, length, signed, _)) = keys.first() {
             self.emit(format!("li $t0, {offset}"));
-            self.emit(format!("sw $t0, file_cursor_offset_{number}"));
+            self.emit(format!("sw $t0, {cursor_offset_label}"));
             self.emit(format!("li $t0, {length}"));
-            self.emit(format!("sw $t0, file_cursor_length_{number}"));
+            self.emit(format!("sw $t0, {cursor_length_label}"));
             self.emit(format!("li $t0, {}", u8::from(*signed)));
-            self.emit(format!("sw $t0, file_cursor_signed_{number}"));
+            self.emit(format!("sw $t0, {cursor_signed_label}"));
         }
         if flags == 0 {
             self.emit("move $a0, $v0");
-            self.emit(format!("la $a1, file_index_{number}"));
+            self.emit(format!("la $a1, {index_label}"));
             self.emit(format!("li $a2, {}", self.layout.files[number].record_size));
             self.emit("jal rt_index_load");
             self.emit(format!("bltz $v0, {load_failed}"));
             if mode == "I-O" {
-                self.emit(format!("lw $a0, file_fd_{number}"));
+                self.emit(format!("lw $a0, {fd_label}"));
                 self.emit("li $v0, 16");
                 self.emit("syscall");
-                self.emit(format!("la $a0, file_path_{number}"));
+                self.emit(format!("la $a0, {path_label}"));
                 self.emit("li $a1, 9");
                 self.emit("li $a2, 0");
                 self.emit("li $v0, 13");
                 self.emit("syscall");
-                self.emit(format!("sw $v0, file_fd_{number}"));
+                self.emit(format!("sw $v0, {fd_label}"));
                 self.emit(format!("bltz $v0, {failed}"));
             }
         }
@@ -165,15 +174,15 @@ impl Generator<'_> {
                 _ => 3,
             }
         ));
-        self.emit(format!("sw $t0, file_mode_{number}"));
+        self.emit(format!("sw $t0, {mode_label}"));
         self.file_status(name, span, "0");
         self.emit(format!("j {done}"));
         self.label(&load_failed);
-        self.emit(format!("lw $a0, file_fd_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
         self.emit("li $v0, 16");
         self.emit("syscall");
         self.emit("li $t0, -1");
-        self.emit(format!("sw $t0, file_fd_{number}"));
+        self.emit(format!("sw $t0, {fd_label}"));
         self.label(&failed);
         self.release_leaked_descriptors();
         self.file_status(name, span, "30");
@@ -220,7 +229,11 @@ impl Generator<'_> {
             .iter()
             .any(|(_, _, _, duplicates)| *duplicates)
             .then(|| self.new_word("idx_duplicate_allowed"));
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let index_label = self.file_sym("index", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 2");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -243,8 +256,8 @@ impl Generator<'_> {
             self.emit(format!("sw $zero, {flag}"));
         }
         for (offset, length, signed, duplicates) in keys {
-            self.emit(format!("lw $a0, file_index_{number}"));
-            self.emit(format!("la $a1, file_buf_{number}+{offset}"));
+            self.emit(format!("lw $a0, {index_label}"));
+            self.emit(format!("la $a1, {buf_label}+{offset}"));
             self.emit(format!("li $a2, {offset}"));
             self.emit(format!("li $a3, {length}"));
             self.emit("addiu $sp, $sp, -8");
@@ -266,15 +279,15 @@ impl Generator<'_> {
                 self.emit(format!("bnez $v0, {duplicate}"));
             }
         }
-        self.emit(format!("lw $a0, file_fd_{number}"));
-        self.emit(format!("la $a1, file_buf_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
+        self.emit(format!("la $a1, {buf_label}"));
         self.emit(format!("li $a2, {size}"));
         self.emit("li $v0, 15");
         self.emit("syscall");
         self.emit(format!("li $t0, {size}"));
         self.emit(format!("bne $v0, $t0, {failed}"));
-        self.emit(format!("la $a0, file_index_{number}"));
-        self.emit(format!("la $a1, file_buf_{number}"));
+        self.emit(format!("la $a0, {index_label}"));
+        self.emit(format!("la $a1, {buf_label}"));
         self.emit(format!("li $a2, {size}"));
         self.emit("jal rt_index_append");
         if let Some(advancing) = &node.advancing
@@ -345,7 +358,15 @@ impl Generator<'_> {
         let bad_mode = self.new_label("idx_read_mode");
         let missing = self.new_label("idx_read_missing");
         let done = self.new_label("idx_read_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let index_label = self.file_sym("index", number);
+        let cursor_label = self.file_sym("cursor", number);
+        let cursor_pending_label = self.file_sym("cursor_pending", number);
+        let cursor_offset_label = self.file_sym("cursor_offset", number);
+        let cursor_length_label = self.file_sym("cursor_length", number);
+        let cursor_signed_label = self.file_sym("cursor_signed", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -355,7 +376,7 @@ impl Generator<'_> {
             return;
         }
         self.emit("move $a1, $a0");
-        self.emit(format!("lw $a0, file_index_{number}"));
+        self.emit(format!("lw $a0, {index_label}"));
         self.emit(format!("li $a2, {offset}"));
         self.emit(format!("li $a3, {length}"));
         self.emit("addiu $sp, $sp, -8");
@@ -365,17 +386,17 @@ impl Generator<'_> {
         self.emit("jal rt_index_select");
         self.emit("addiu $sp, $sp, 8");
         self.emit(format!("beqz $v0, {missing}"));
-        self.emit(format!("sw $v0, file_cursor_{number}"));
-        self.emit(format!("sw $zero, file_cursor_pending_{number}"));
+        self.emit(format!("sw $v0, {cursor_label}"));
+        self.emit(format!("sw $zero, {cursor_pending_label}"));
         self.emit(format!("li $t0, {offset}"));
-        self.emit(format!("sw $t0, file_cursor_offset_{number}"));
+        self.emit(format!("sw $t0, {cursor_offset_label}"));
         self.emit(format!("li $t0, {length}"));
-        self.emit(format!("sw $t0, file_cursor_length_{number}"));
+        self.emit(format!("sw $t0, {cursor_length_label}"));
         self.emit(format!("li $t0, {}", u8::from(signed)));
-        self.emit(format!("sw $t0, file_cursor_signed_{number}"));
+        self.emit(format!("sw $t0, {cursor_signed_label}"));
         self.emit("addiu $a0, $v0, 4");
         self.emit(format!("li $a1, {size}"));
-        self.emit(format!("la $a2, file_buf_{number}"));
+        self.emit(format!("la $a2, {buf_label}"));
         self.emit(format!("li $a3, {size}"));
         self.emit("jal rt_copy_pad");
         if let Some(into) = &node.into {
@@ -420,22 +441,30 @@ impl Generator<'_> {
         let found = self.new_label("idx_next_found");
         let at_end = self.new_label("idx_next_end");
         let done = self.new_label("idx_next_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let index_label = self.file_sym("index", number);
+        let cursor_label = self.file_sym("cursor", number);
+        let cursor_pending_label = self.file_sym("cursor_pending", number);
+        let cursor_offset_label = self.file_sym("cursor_offset", number);
+        let cursor_length_label = self.file_sym("cursor_length", number);
+        let cursor_signed_label = self.file_sym("cursor_signed", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
         self.emit(format!("bne $t0, $t1, {bad_mode}"));
         self.label(&format!("{done}_mode_ok"));
-        self.emit(format!("lw $t0, file_cursor_pending_{number}"));
+        self.emit(format!("lw $t0, {cursor_pending_label}"));
         self.emit(format!("beqz $t0, {seek}"));
-        self.emit(format!("sw $zero, file_cursor_pending_{number}"));
-        self.emit(format!("lw $v0, file_cursor_{number}"));
+        self.emit(format!("sw $zero, {cursor_pending_label}"));
+        self.emit(format!("lw $v0, {cursor_label}"));
         self.emit(format!("j {found}"));
         self.label(&seek);
-        self.emit(format!("lw $a0, file_index_{number}"));
-        self.emit(format!("lw $a2, file_cursor_offset_{number}"));
-        self.emit(format!("lw $a3, file_cursor_length_{number}"));
-        self.emit(format!("lw $a1, file_cursor_{number}"));
+        self.emit(format!("lw $a0, {index_label}"));
+        self.emit(format!("lw $a2, {cursor_offset_label}"));
+        self.emit(format!("lw $a3, {cursor_length_label}"));
+        self.emit(format!("lw $a1, {cursor_label}"));
         self.emit(format!("beqz $a1, {first}"));
         self.emit("li $t0, 6");
         self.emit(format!("j {select}"));
@@ -444,16 +473,16 @@ impl Generator<'_> {
         self.label(&select);
         self.emit("addiu $sp, $sp, -8");
         self.emit("sw $t0, 0($sp)");
-        self.emit(format!("lw $t0, file_cursor_signed_{number}"));
+        self.emit(format!("lw $t0, {cursor_signed_label}"));
         self.emit("sw $t0, 4($sp)");
         self.emit("jal rt_index_select");
         self.emit("addiu $sp, $sp, 8");
         self.label(&found);
         self.emit(format!("beqz $v0, {at_end}"));
-        self.emit(format!("sw $v0, file_cursor_{number}"));
+        self.emit(format!("sw $v0, {cursor_label}"));
         self.emit("addiu $a0, $v0, 4");
         self.emit(format!("li $a1, {size}"));
-        self.emit(format!("la $a2, file_buf_{number}"));
+        self.emit(format!("la $a2, {buf_label}"));
         self.emit(format!("li $a3, {size}"));
         self.emit("jal rt_copy_pad");
         if let Some(into) = &node.into {
@@ -529,7 +558,14 @@ impl Generator<'_> {
         let missing = self.new_label("idx_start_missing");
         let bad_mode = self.new_label("idx_start_mode");
         let done = self.new_label("idx_start_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let index_label = self.file_sym("index", number);
+        let cursor_label = self.file_sym("cursor", number);
+        let cursor_pending_label = self.file_sym("cursor_pending", number);
+        let cursor_offset_label = self.file_sym("cursor_offset", number);
+        let cursor_length_label = self.file_sym("cursor_length", number);
+        let cursor_signed_label = self.file_sym("cursor_signed", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -539,7 +575,7 @@ impl Generator<'_> {
             return;
         }
         self.emit("move $a1, $a0");
-        self.emit(format!("lw $a0, file_index_{number}"));
+        self.emit(format!("lw $a0, {index_label}"));
         self.emit(format!("li $a2, {offset}"));
         self.emit(format!("li $a3, {length}"));
         self.emit("addiu $sp, $sp, -8");
@@ -549,23 +585,23 @@ impl Generator<'_> {
         self.emit("sw $t0, 4($sp)");
         self.emit("jal rt_index_select");
         self.emit("addiu $sp, $sp, 8");
-        self.emit(format!("sw $v0, file_cursor_{number}"));
+        self.emit(format!("sw $v0, {cursor_label}"));
         self.emit(format!("beqz $v0, {missing}"));
         self.emit("li $t0, 1");
-        self.emit(format!("sw $t0, file_cursor_pending_{number}"));
+        self.emit(format!("sw $t0, {cursor_pending_label}"));
         self.emit(format!("li $t0, {offset}"));
-        self.emit(format!("sw $t0, file_cursor_offset_{number}"));
+        self.emit(format!("sw $t0, {cursor_offset_label}"));
         self.emit(format!("li $t0, {length}"));
-        self.emit(format!("sw $t0, file_cursor_length_{number}"));
+        self.emit(format!("sw $t0, {cursor_length_label}"));
         self.emit(format!("li $t0, {}", u8::from(signed)));
-        self.emit(format!("sw $t0, file_cursor_signed_{number}"));
+        self.emit(format!("sw $t0, {cursor_signed_label}"));
         self.file_status(file, node.span, "0");
         if let Some(body) = &node.handlers.not_invalid_key {
             self.statements(body);
         }
         self.emit(format!("j {done}"));
         self.label(&missing);
-        self.emit(format!("sw $zero, file_cursor_pending_{number}"));
+        self.emit(format!("sw $zero, {cursor_pending_label}"));
         self.file_status_handled(file, node.span, "23", node.handlers.invalid_key.is_some());
         if let Some(body) = &node.handlers.invalid_key {
             self.statements(body);
@@ -587,26 +623,31 @@ impl Generator<'_> {
         }
         let unique = self.new_label("idx_read_unique");
         let done = self.new_label("idx_read_status_done");
-        self.emit(format!("lw $a0, file_index_{number}"));
-        self.emit(format!("lw $a1, file_cursor_{number}"));
-        self.emit(format!("lw $a2, file_cursor_offset_{number}"));
-        self.emit(format!("lw $a3, file_cursor_length_{number}"));
+        let index_label = self.file_sym("index", number);
+        let cursor_label = self.file_sym("cursor", number);
+        let cursor_offset_label = self.file_sym("cursor_offset", number);
+        let cursor_length_label = self.file_sym("cursor_length", number);
+        let cursor_signed_label = self.file_sym("cursor_signed", number);
+        self.emit(format!("lw $a0, {index_label}"));
+        self.emit(format!("lw $a1, {cursor_label}"));
+        self.emit(format!("lw $a2, {cursor_offset_label}"));
+        self.emit(format!("lw $a3, {cursor_length_label}"));
         self.emit("addiu $sp, $sp, -8");
         self.emit("li $t0, 6");
         self.emit("sw $t0, 0($sp)");
-        self.emit(format!("lw $t0, file_cursor_signed_{number}"));
+        self.emit(format!("lw $t0, {cursor_signed_label}"));
         self.emit("sw $t0, 4($sp)");
         self.emit("jal rt_index_select");
         self.emit("addiu $sp, $sp, 8");
         self.emit(format!("beqz $v0, {unique}"));
-        self.emit(format!("lw $t0, file_cursor_offset_{number}"));
+        self.emit(format!("lw $t0, {cursor_offset_label}"));
         self.emit("addiu $a0, $v0, 4");
         self.emit("addu $a0, $a0, $t0");
-        self.emit(format!("lw $a1, file_cursor_{number}"));
+        self.emit(format!("lw $a1, {cursor_label}"));
         self.emit("addiu $a1, $a1, 4");
         self.emit("addu $a1, $a1, $t0");
-        self.emit(format!("lw $a2, file_cursor_length_{number}"));
-        self.emit(format!("lw $a3, file_cursor_signed_{number}"));
+        self.emit(format!("lw $a2, {cursor_length_label}"));
+        self.emit(format!("lw $a3, {cursor_signed_label}"));
         self.emit("jal rt_index_compare");
         self.emit(format!("bnez $v0, {unique}"));
         self.file_status_handled(file, span, "2", true);

@@ -1,8 +1,8 @@
 //! Expressions, addresses and conditions.
 
 use super::data::figurative_byte;
-use super::{Generator, expression_span, index_label};
-use crate::parser::{BinaryOperator, Condition, Expression, Literal, UnaryOperator};
+use super::{ConditionNameDef, Generator, expression_span};
+use crate::parser::{BinaryOperator, ClassKind, Condition, Expression, Literal, UnaryOperator};
 use crate::semantic::{DataType, ItemLayout, Resolved};
 use crate::source::Span;
 
@@ -18,6 +18,7 @@ pub(super) enum Kind {
 pub(super) enum Place<'a> {
     Item(Resolved<'a>),
     Index(String),
+    ReturnCode,
 }
 
 /// How an elementary item is stored.
@@ -63,7 +64,13 @@ impl<'a> Generator<'a> {
             return Some(Place::Item(resolved));
         }
         let upper = name.to_ascii_uppercase();
-        self.indexes.contains(&upper).then_some(Place::Index(upper))
+        if self.indexes.contains(&upper) {
+            return Some(Place::Index(upper));
+        }
+        if upper == "RETURN-CODE" {
+            return Some(Place::ReturnCode);
+        }
+        None
     }
 
     pub(super) fn kind(&self, expression: &Expression) -> Kind {
@@ -85,7 +92,7 @@ impl<'a> Generator<'a> {
                     Some(Place::Item(resolved)) if class_of(resolved.item()) == Class::Plain => {
                         Kind::Num
                     }
-                    Some(Place::Index(_)) => Kind::Num,
+                    Some(Place::Index(_) | Place::ReturnCode) => Kind::Num,
                     _ => Kind::Text,
                 }
             }
@@ -103,16 +110,16 @@ impl<'a> Generator<'a> {
             self.unsupported(span, &format!("data reference {name}"));
             return None;
         };
-        let base = match resolved.file {
-            Some(file) => {
-                let Some(number) = self.layout.files.iter().position(|item| item.name == file)
-                else {
-                    self.unsupported(span, &format!("missing layout for file {file}"));
-                    return None;
-                };
-                format!("file_buf_{number}")
-            }
-            None => "ws".to_string(),
+        let base = if resolved.linkage.is_some() {
+            None
+        } else if let Some(file) = resolved.file {
+            let Some(number) = self.layout.files.iter().position(|item| item.name == file) else {
+                self.unsupported(span, &format!("missing layout for file {file}"));
+                return None;
+            };
+            Some(self.file_sym("buf", number))
+        } else {
+            Some(self.sym("ws"))
         };
         let item = resolved.item();
         let mut offset = item.offset as i64;
@@ -134,10 +141,26 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        if offset == 0 {
-            self.emit(format!("la $a0, {base}"));
-        } else {
-            self.emit(format!("la $a0, {base}+{offset}"));
+        match (resolved.linkage, base) {
+            (Some(linkage_index), _) => {
+                self.emit(format!("lw $a0, {}", self.lnk_label(linkage_index)));
+                if offset != 0 {
+                    if (i64::from(i16::MIN)..=i64::from(i16::MAX)).contains(&offset) {
+                        self.emit(format!("addiu $a0, $a0, {offset}"));
+                    } else {
+                        self.emit(format!("li $t0, {offset}"));
+                        self.emit("addu $a0, $a0, $t0");
+                    }
+                }
+            }
+            (None, Some(base)) => {
+                if offset == 0 {
+                    self.emit(format!("la $a0, {base}"));
+                } else {
+                    self.emit(format!("la $a0, {base}+{offset}"));
+                }
+            }
+            (None, None) => unreachable!("resolved item without linkage must have static base"),
         }
         for _ in 0..dynamic {
             self.pop("$t0");
@@ -181,9 +204,17 @@ impl<'a> Generator<'a> {
             }
             Expression::Identifier(name, span) | Expression::Subscript { name, span, .. } => {
                 let indices = name_and_indices(expression).map_or(&[][..], |(_, i)| i);
-                if let Some(Place::Index(index)) = self.place(name) {
-                    self.emit(format!("lw $v0, {}", index_label(&index)));
-                    return 0;
+                match self.place(name) {
+                    Some(Place::Index(index)) => {
+                        self.emit(format!("lw $v0, {}", self.index_label(&index)));
+                        return 0;
+                    }
+                    Some(Place::ReturnCode) => {
+                        self.needs_return_code = true;
+                        self.emit("lw $v0, return_code");
+                        return 0;
+                    }
+                    _ => {}
                 }
                 let Some(item) = self.gen_addr(name, indices, *span) else {
                     return 0;
@@ -420,10 +451,19 @@ impl<'a> Generator<'a> {
             return;
         };
         let span = expression_span(target);
-        if let Some(Place::Index(index)) = self.place(name) {
-            self.rescale(scale, 0);
-            self.emit(format!("sw $v0, {}", index_label(&index)));
-            return;
+        match self.place(name) {
+            Some(Place::Index(index)) => {
+                self.rescale(scale, 0);
+                self.emit(format!("sw $v0, {}", self.index_label(&index)));
+                return;
+            }
+            Some(Place::ReturnCode) => {
+                self.needs_return_code = true;
+                self.rescale(scale, 0);
+                self.emit("sw $v0, return_code");
+                return;
+            }
+            _ => {}
         }
         let Some(Place::Item(resolved)) = self.place(name) else {
             self.unsupported(span, &format!("data reference {name}"));
@@ -502,16 +542,16 @@ impl<'a> Generator<'a> {
                 Some(expanded) => self.gen_cond(&expanded, label, jump_if),
                 None => self.unsupported(*span, &format!("condition-name {name}")),
             },
+            Condition::Class {
+                operand,
+                class,
+                negated,
+                ..
+            } => self.gen_class(operand, *class, *negated, label, jump_if),
         }
     }
 
-    /// Rewrites a level-88 condition-name as relations on its conditional variable.
-    fn expand_condition_name(
-        &self,
-        name: &str,
-        indices: &[Expression],
-        span: Span,
-    ) -> Option<Condition> {
+    pub(super) fn resolve_condition_name_def(&self, name: &str) -> Option<&ConditionNameDef<'a>> {
         let mut words = name.split_whitespace();
         let base = words.next()?.to_ascii_uppercase();
         let requested: Vec<String> = words
@@ -529,6 +569,17 @@ impl<'a> Generator<'a> {
         if matches.next().is_some() {
             return None;
         }
+        Some(definition)
+    }
+
+    /// Rewrites a level-88 condition-name as relations on its conditional variable.
+    fn expand_condition_name(
+        &self,
+        name: &str,
+        indices: &[Expression],
+        span: Span,
+    ) -> Option<Condition> {
+        let definition = self.resolve_condition_name_def(name)?;
         let variable_name = definition.qualifiers.join(" OF ");
         let variable = if indices.is_empty() {
             Expression::Identifier(variable_name, span)
@@ -638,12 +689,106 @@ impl<'a> Generator<'a> {
         };
         self.emit(format!("{branch} $t0, $v0, {label}"));
     }
+
+    fn gen_class(
+        &mut self,
+        operand: &Expression,
+        class: ClassKind,
+        negated: bool,
+        label: &str,
+        jump_if: bool,
+    ) {
+        let want_true = if negated { !jump_if } else { jump_if };
+        if !self.gen_text(operand) {
+            return;
+        }
+        let allow_overpunch = class == ClassKind::Numeric
+            && name_and_indices(operand)
+                .and_then(|(name, _)| self.place(name))
+                .is_some_and(|place| {
+                    matches!(
+                        place,
+                        Place::Item(resolved)
+                            if resolved.item().picture.as_ref().is_some_and(|pic| {
+                                pic.signed && !pic.edited && pic.data_type == DataType::Numeric
+                            })
+                    )
+                });
+        let loop_top = self.new_label("cls_l");
+        let loop_next = self.new_label("cls_n");
+        let done = self.new_label("cls_d");
+        let fail_target = if want_true { done.as_str() } else { label };
+        let pass_target = if want_true { label } else { done.as_str() };
+        self.emit(format!("beqz $a1, {fail_target}"));
+        self.emit("move $t0, $a0");
+        self.emit("addu $t1, $a0, $a1");
+        self.label(&loop_top);
+        self.emit(format!("beq $t0, $t1, {pass_target}"));
+        self.emit("lbu $t2, 0($t0)");
+        match class {
+            ClassKind::Numeric => {
+                if allow_overpunch {
+                    let overpunch = self.new_label("cls_op");
+                    self.emit("li $t3, 48");
+                    self.emit(format!("blt $t2, $t3, {fail_target}"));
+                    self.emit("li $t3, 57");
+                    self.emit(format!("ble $t2, $t3, {loop_next}"));
+                    self.label(&overpunch);
+                    self.emit("addiu $t4, $t1, -1");
+                    self.emit(format!("bne $t0, $t4, {fail_target}"));
+                    self.emit("li $t3, 0x70");
+                    self.emit(format!("blt $t2, $t3, {fail_target}"));
+                    self.emit("li $t3, 0x79");
+                    self.emit(format!("bgt $t2, $t3, {fail_target}"));
+                } else {
+                    self.emit("li $t3, 48");
+                    self.emit(format!("blt $t2, $t3, {fail_target}"));
+                    self.emit("li $t3, 57");
+                    self.emit(format!("bgt $t2, $t3, {fail_target}"));
+                }
+            }
+            ClassKind::Alphabetic => {
+                self.emit("li $t3, 32");
+                self.emit(format!("beq $t2, $t3, {loop_next}"));
+                self.emit("li $t3, 65");
+                self.emit(format!("blt $t2, $t3, {fail_target}"));
+                self.emit("li $t3, 90");
+                self.emit(format!("ble $t2, $t3, {loop_next}"));
+                self.emit("li $t3, 97");
+                self.emit(format!("blt $t2, $t3, {fail_target}"));
+                self.emit("li $t3, 122");
+                self.emit(format!("bgt $t2, $t3, {fail_target}"));
+            }
+            ClassKind::AlphabeticUpper => {
+                self.emit("li $t3, 32");
+                self.emit(format!("beq $t2, $t3, {loop_next}"));
+                self.emit("li $t3, 65");
+                self.emit(format!("blt $t2, $t3, {fail_target}"));
+                self.emit("li $t3, 90");
+                self.emit(format!("bgt $t2, $t3, {fail_target}"));
+            }
+            ClassKind::AlphabeticLower => {
+                self.emit("li $t3, 32");
+                self.emit(format!("beq $t2, $t3, {loop_next}"));
+                self.emit("li $t3, 97");
+                self.emit(format!("blt $t2, $t3, {fail_target}"));
+                self.emit("li $t3, 122");
+                self.emit(format!("bgt $t2, $t3, {fail_target}"));
+            }
+        }
+        self.label(&loop_next);
+        self.emit("addiu $t0, $t0, 1");
+        self.emit(format!("j {loop_top}"));
+        self.label(&done);
+    }
 }
 
-fn literal_expression(literal: &Literal) -> Expression {
+pub(super) fn literal_expression(literal: &Literal) -> Expression {
     match literal {
         Literal::Numeric(value, span) => Expression::NumericLiteral(value.clone(), *span),
-        Literal::String(value, span) => Expression::StringLiteral(value.clone(), *span),
+        Literal::String(value, span) | Literal::All(value, span) => {
+            Expression::StringLiteral(value.clone(), *span)
+        }
         Literal::FigurativeConstant(value, span) => {
             Expression::FigurativeConstant(value.clone(), *span)
         }

@@ -480,3 +480,231 @@ rt_edit_out:
 rt_edit_end:
     jr $ra
 "#;
+
+pub const DATETIME_RUNTIME: &str = r#"
+# rt_datetime: $a0 = mode (0=DATE YYMMDD, 1=DATE YYYYMMDD, 2=DAY YYDDD,
+# 3=DAY YYYYDDD, 4=DAY-OF-WEEK 1..7, 5=TIME HHMMSSCC).
+# Writes ASCII digits into fn_buf and returns length in $v0.
+rt_datetime:
+    move $t9, $a0
+    li $v0, 30
+    syscall
+    move $t1, $a1
+    move $t2, $a0
+    li $t3, 32
+    li $t5, 86400000
+rt_dt_div_l:
+    srl $t4, $t2, 31
+    sll $t2, $t2, 1
+    sll $t1, $t1, 1
+    or $t1, $t1, $t4
+    sltu $t6, $t1, $t5
+    bnez $t6, rt_dt_div_s
+    subu $t1, $t1, $t5
+    ori $t2, $t2, 1
+rt_dt_div_s:
+    addiu $t3, $t3, -1
+    bnez $t3, rt_dt_div_l
+    li $t0, 5
+    beq $t9, $t0, rt_dt_time
+    li $t0, 4
+    beq $t9, $t0, rt_dt_dow
+    li $t0, 719468
+    addu $t2, $t2, $t0
+    li $t4, 146097
+    divu $t2, $t4
+    mflo $t3
+    mfhi $t4
+    li $t5, 1460
+    divu $t4, $t5
+    mflo $t5
+    subu $t0, $t4, $t5
+    li $t5, 36524
+    divu $t4, $t5
+    mflo $t5
+    addu $t0, $t0, $t5
+    li $t5, 146096
+    divu $t4, $t5
+    mflo $t5
+    subu $t0, $t0, $t5
+    li $t5, 365
+    divu $t0, $t5
+    mflo $t5
+    li $t0, 400
+    mul $t6, $t3, $t0
+    addu $t6, $t6, $t5
+    li $t0, 365
+    mul $t7, $t5, $t0
+    srl $t0, $t5, 2
+    addu $t7, $t7, $t0
+    li $t0, 100
+    divu $t5, $t0
+    mflo $t0
+    subu $t7, $t7, $t0
+    subu $t7, $t4, $t7
+    li $t0, 5
+    mul $t3, $t7, $t0
+    addiu $t3, $t3, 2
+    li $t0, 153
+    divu $t3, $t0
+    mflo $t3
+    li $t0, 153
+    mul $t4, $t3, $t0
+    addiu $t4, $t4, 2
+    li $t0, 5
+    divu $t4, $t0
+    mflo $t4
+    subu $t4, $t7, $t4
+    addiu $t4, $t4, 1
+    sltiu $t0, $t3, 10
+    beqz $t0, rt_dt_mp10
+    addiu $t5, $t3, 3
+    j rt_dt_mok
+rt_dt_mp10:
+    addiu $t5, $t3, -9
+rt_dt_mok:
+    li $t0, 2
+    bgt $t5, $t0, rt_dt_yok
+    addiu $t6, $t6, 1
+rt_dt_yok:
+    li $t0, 2
+    blt $t9, $t0, rt_dt_fmt_y
+    bgt $t5, $t0, rt_dt_doy_mar
+    addiu $t7, $t7, -305
+    j rt_dt_fmt_y
+rt_dt_doy_mar:
+    addiu $t7, $t7, 60
+    andi $t0, $t6, 3
+    bnez $t0, rt_dt_fmt_y
+    li $t0, 100
+    divu $t6, $t0
+    mfhi $t1
+    bnez $t1, rt_dt_leap
+    li $t0, 400
+    divu $t6, $t0
+    mfhi $t1
+    bnez $t1, rt_dt_fmt_y
+rt_dt_leap:
+    addiu $t7, $t7, 1
+rt_dt_fmt_y:
+    li $t1, 100
+    divu $t6, $t1
+    mflo $t2
+    mfhi $t3
+    la $t0, fn_buf
+    li $t8, 10
+    andi $t1, $t9, 1
+    beqz $t1, rt_dt_yy
+    divu $t2, $t8
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 0($t0)
+    sb $t2, 1($t0)
+    addiu $t0, $t0, 2
+rt_dt_yy:
+    divu $t3, $t8
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 0($t0)
+    sb $t2, 1($t0)
+    addiu $t0, $t0, 2
+    li $t1, 2
+    bge $t9, $t1, rt_dt_doy_out
+    divu $t5, $t8
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 0($t0)
+    sb $t2, 1($t0)
+    divu $t4, $t8
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 2($t0)
+    sb $t2, 3($t0)
+    addiu $t0, $t0, 4
+    la $t1, fn_buf
+    subu $v0, $t0, $t1
+    jr $ra
+rt_dt_doy_out:
+    li $t1, 100
+    divu $t7, $t1
+    mflo $t2
+    mfhi $t3
+    addiu $t2, $t2, 48
+    sb $t2, 0($t0)
+    divu $t3, $t8
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 1($t0)
+    sb $t2, 2($t0)
+    addiu $t0, $t0, 3
+    la $t1, fn_buf
+    subu $v0, $t0, $t1
+    jr $ra
+rt_dt_dow:
+    addiu $t0, $t2, 3
+    li $t4, 7
+    divu $t0, $t4
+    mfhi $t0
+    addiu $t0, $t0, 49
+    la $t1, fn_buf
+    sb $t0, 0($t1)
+    li $v0, 1
+    jr $ra
+rt_dt_time:
+    li $t4, 10
+    divu $t1, $t4
+    mflo $t1
+    li $t4, 100
+    divu $t1, $t4
+    mflo $t1
+    mfhi $t5
+    li $t4, 60
+    divu $t1, $t4
+    mflo $t1
+    mfhi $t6
+    divu $t1, $t4
+    mflo $t7
+    mfhi $t8
+    la $t0, fn_buf
+    li $t4, 10
+    divu $t7, $t4
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 0($t0)
+    sb $t2, 1($t0)
+    divu $t8, $t4
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 2($t0)
+    sb $t2, 3($t0)
+    divu $t6, $t4
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 4($t0)
+    sb $t2, 5($t0)
+    divu $t5, $t4
+    mflo $t1
+    mfhi $t2
+    addiu $t1, $t1, 48
+    addiu $t2, $t2, 48
+    sb $t1, 6($t0)
+    sb $t2, 7($t0)
+    li $v0, 8
+    jr $ra
+"#;

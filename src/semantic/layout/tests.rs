@@ -13,8 +13,10 @@ fn item(level: u8, name: &str, picture: Option<&str>, occurs: Option<&str>) -> D
         level,
         name: name.to_string(),
         picture: picture.map(str::to_string),
+        usage: None,
         value: None,
         occurs: occurs.map(str::to_string),
+        occurs_keys: Vec::new(),
         indexed_by: Vec::new(),
         redefines: None,
         condition_names: Vec::new(),
@@ -30,6 +32,7 @@ fn division(items: Vec<DataItem>) -> DataDivision {
             span: span(),
             data_items: items,
         }),
+        linkage_section: None,
     }
 }
 

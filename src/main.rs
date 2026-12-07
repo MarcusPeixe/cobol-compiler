@@ -1,9 +1,13 @@
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 
+use cobol_compiler::codegen::{
+    Subprogram, collect_static_calls, find_subprogram, generate_with_subprograms,
+};
 use cobol_compiler::diagnostics::Diagnostic;
 use cobol_compiler::lexer::lex;
 use cobol_compiler::parser::parse;
@@ -101,29 +105,34 @@ struct LexedSource {
     diagnostics: Vec<Diagnostic>,
 }
 
-fn lex_file(
+fn lex_into_map(
     path: &Path,
-    mut include: Vec<PathBuf>,
+    include: &[PathBuf],
     debug_lines: bool,
-) -> anyhow::Result<LexedSource> {
+    map: &mut SourceMap,
+) -> anyhow::Result<(Vec<cobol_compiler::lexer::Token>, Vec<Diagnostic>)> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut map = SourceMap::default();
     let root = map.add_file(path.display().to_string(), text);
 
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    include.insert(0, dir.to_path_buf());
-    let loader = FsLoader {
-        search_dirs: include,
-    };
+    let mut search_dirs = Vec::with_capacity(include.len() + 1);
+    search_dirs.push(dir.to_path_buf());
+    search_dirs.extend_from_slice(include);
+    let loader = FsLoader { search_dirs };
 
-    let (logical, mut diagnostics) =
-        preprocess(&mut map, root, ReaderOptions { debug_lines }, &loader);
+    let (logical, mut diagnostics) = preprocess(map, root, ReaderOptions { debug_lines }, &loader);
     let (tokens, lex_diagnostics) = lex(&logical);
     diagnostics.extend(lex_diagnostics);
+    Ok((tokens, diagnostics))
+}
+
+fn lex_file(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<LexedSource> {
+    let mut map = SourceMap::default();
+    let (tokens, diagnostics) = lex_into_map(path, &include, debug_lines, &mut map)?;
     Ok(LexedSource {
         map,
         tokens,
@@ -138,19 +147,60 @@ fn run_compile(
     output: Option<&Path>,
     run: bool,
 ) -> anyhow::Result<ExitCode> {
-    let LexedSource {
-        map,
-        tokens,
-        mut diagnostics,
-    } = lex_file(path, include, debug_lines)?;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut search_dirs = Vec::with_capacity(include.len() + 1);
+    search_dirs.push(dir.to_path_buf());
+    search_dirs.extend(include);
+
+    let mut map = SourceMap::default();
+    let (tokens, mut diagnostics) = lex_into_map(path, &search_dirs, debug_lines, &mut map)?;
     let (program, parse_diagnostics) = parse(tokens);
     diagnostics.extend(parse_diagnostics);
     let (analyzed, semantic_diagnostics) = analyze(&program);
     diagnostics.extend(semantic_diagnostics);
 
+    let mut subprograms = Vec::new();
+    let mut visited = HashSet::new();
+    visited.insert(
+        analyzed
+            .program
+            .identification_division
+            .program_id
+            .to_ascii_uppercase(),
+    );
+    let mut queue: VecDeque<String> = collect_static_calls(&analyzed.program)
+        .into_iter()
+        .collect();
+    while let Some(call_name) = queue.pop_front() {
+        let key = call_name.to_ascii_uppercase();
+        if !visited.insert(key.clone()) {
+            continue;
+        }
+        let Some(sub_path) = find_subprogram(&search_dirs, &call_name) else {
+            continue;
+        };
+        let (sub_tokens, sub_lex_diags) =
+            lex_into_map(&sub_path, &search_dirs, debug_lines, &mut map)?;
+        diagnostics.extend(sub_lex_diags);
+        let (sub_program, sub_parse_diags) = parse(sub_tokens);
+        diagnostics.extend(sub_parse_diags);
+        let (sub_analyzed, sub_semantic_diags) = analyze(&sub_program);
+        diagnostics.extend(sub_semantic_diags);
+        for nested_call in collect_static_calls(&sub_analyzed.program) {
+            queue.push_back(nested_call);
+        }
+        subprograms.push(Subprogram {
+            call_name: key,
+            analyzed: sub_analyzed,
+        });
+    }
+
     let mut assembly = None;
     if !diagnostics.iter().any(Diagnostic::is_error) {
-        let (text, codegen_diagnostics) = cobol_compiler::codegen::generate(&analyzed);
+        let (text, codegen_diagnostics) = generate_with_subprograms(&analyzed, &subprograms);
         diagnostics.extend(codegen_diagnostics);
         assembly = Some(text);
     }

@@ -17,7 +17,7 @@ impl Generator<'_> {
                 let (name, _) = name_and_indices(expression)?;
                 match self.place(name)? {
                     Place::Item(resolved) => Some(resolved.item().element_size),
-                    Place::Index(_) => None,
+                    Place::Index(_) | Place::ReturnCode => None,
                 }
             }
         }
@@ -27,7 +27,7 @@ impl Generator<'_> {
         if let Expression::RefMod { name, .. } = expression {
             return match self.place(name)? {
                 Place::Item(resolved) => Some(resolved.item().element_size),
-                Place::Index(_) => None,
+                Place::Index(_) | Place::ReturnCode => None,
             };
         }
         self.inspect_length(expression)

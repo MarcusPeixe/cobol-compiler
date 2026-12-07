@@ -1,0 +1,18 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CALLSUB.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  WS-ADD           PIC 9(2) VALUE 5.
+       LINKAGE SECTION.
+       01  LNK-CONST        PIC X(4).
+       01  LNK-VAL          PIC 9(3).
+       01  LNK-TEXT         PIC X(6).
+       PROCEDURE DIVISION USING LNK-TEXT, LNK-VAL, LNK-CONST.
+           ADD WS-ADD TO LNK-VAL.
+           MOVE "UPDATE" TO LNK-TEXT.
+           MOVE "XXXX" TO LNK-CONST.
+           MOVE 42 TO RETURN-CODE.
+           PERFORM FINISH-SUB.
+           DISPLAY "UNREACHABLE".
+       FINISH-SUB.
+           GOBACK.

@@ -1,0 +1,61 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: CALLLINK
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-ARG
+        PIC: X(8)
+        VALUE: "HELLO"
+      DataItem (level 1): WS-RET
+        PIC: 9(4)
+        VALUE: ZEROS
+      DataItem (level 1): WS-DATE6
+        PIC: 9(6)
+      DataItem (level 1): WS-DATE8
+        PIC: 9(8)
+      DataItem (level 1): WS-DAY5
+        PIC: 9(5)
+      DataItem (level 1): WS-DAY7
+        PIC: 9(7)
+      DataItem (level 1): WS-DOW
+        PIC: 9(1)
+      DataItem (level 1): WS-TIME
+        PIC: 9(8)
+    LinkageSection
+      DataItem (level 1): LNK-IN
+        PIC: X(8)
+  ProcedureDivision
+    Using: LNK-IN
+    [0] ACCEPT
+          WS-DATE6
+          from: DATE
+    [1] ACCEPT
+          WS-DATE8
+          from: DATE YYYYMMDD
+    [2] ACCEPT
+          WS-DAY5
+          from: DAY
+    [3] ACCEPT
+          WS-DAY7
+          from: DAY YYYYDDD
+    [4] ACCEPT
+          WS-DOW
+          from: DAY-OF-WEEK
+    [5] ACCEPT
+          WS-TIME
+          from: TIME
+    [6] CALL "SUBPROG"
+          USING REFERENCE WS-ARG
+          USING CONTENT LNK-IN
+          RETURNING WS-RET
+    [7] MOVE
+          from: 0
+          to: RETURN-CODE
+    [8] EXIT PROGRAM
+    [9] GOBACK
+
+DIAGNOSTICS:

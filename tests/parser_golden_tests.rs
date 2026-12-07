@@ -97,6 +97,16 @@ fn test_modern_clauses() {
 }
 
 #[test]
+fn test_wave2_clauses() {
+    test_parser_golden("parser_test_wave2_clauses.cob");
+}
+
+#[test]
+fn test_call_linkage() {
+    test_parser_golden("parser_test_call_linkage.cob");
+}
+
+#[test]
 fn test_minimal_program() {
     test_parser_golden("parser_test_minimal_program.cob");
 }

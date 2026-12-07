@@ -80,6 +80,7 @@ pub struct DataDivision {
     pub span: Span,
     pub file_section: Option<FileSection>,
     pub working_storage_section: Option<WorkingStorageSection>,
+    pub linkage_section: Option<LinkageSection>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,17 +110,31 @@ pub struct WorkingStorageSection {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct LinkageSection {
+    pub span: Span,
+    pub data_items: Vec<DataItem>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DataItem {
     pub span: Span,
     pub level: u8,
     pub name: String,
     pub picture: Option<String>,
+    pub usage: Option<String>,
     pub value: Option<Literal>,
     pub occurs: Option<String>,
+    pub occurs_keys: Vec<OccursKey>,
     pub indexed_by: Vec<String>,
     pub redefines: Option<String>,
     pub condition_names: Vec<ConditionName>,
     pub children: Vec<DataItem>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OccursKey {
+    pub ascending: bool,
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -140,11 +155,13 @@ pub enum Literal {
     Numeric(String, Span),
     String(String, Span),
     FigurativeConstant(String, Span),
+    All(String, Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcedureDivision {
     pub span: Span,
+    pub using: Vec<String>,
     pub statements: Vec<Statement>,
     pub paragraphs: Vec<Paragraph>,
     pub sections: Vec<ProcedureSection>,
@@ -178,10 +195,19 @@ pub enum Statement {
     Multiply(MultiplyStatement),
     Divide(DivideStatement),
     StopRun(Span),
+    /// `GOBACK`: returns from a called subprogram or terminates the main program.
+    Goback(Span),
+    /// `EXIT PROGRAM`: returns from a called subprogram (no-op in the main program).
+    ExitProgram(Span),
     /// `CONTINUE`: no operation.
     Continue(Span),
     /// `EXIT`: no operation; marks the end point of a paragraph.
     Exit(Span),
+    /// `EXIT PERFORM [CYCLE]`: exits or restarts the enclosing inline `PERFORM` loop.
+    ExitPerform {
+        cycle: bool,
+        span: Span,
+    },
     GoTo(GoToStatement),
     Paragraph(String, Span),
     Set(SetStatement),
@@ -266,6 +292,22 @@ pub struct UnstringTarget {
 pub struct InitializeStatement {
     pub span: Span,
     pub targets: Vec<Expression>,
+    pub replacing: Vec<InitializeReplacing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitializeCategory {
+    Alphabetic,
+    Alphanumeric,
+    Numeric,
+    AlphanumericEdited,
+    NumericEdited,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitializeReplacing {
+    pub category: InitializeCategory,
+    pub value: Expression,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -504,10 +546,21 @@ pub enum DisplayItem {
     String(String, Span),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptFrom {
+    Date,
+    DateYyyyMmDd,
+    Day,
+    DayYyyyDdd,
+    DayOfWeek,
+    Time,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AcceptStatement {
     pub span: Span,
     pub target: Expression,
+    pub from: Option<AcceptFrom>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -643,12 +696,26 @@ pub enum UnaryOperator {
     Minus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassKind {
+    Numeric,
+    Alphabetic,
+    AlphabeticLower,
+    AlphabeticUpper,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Condition {
     /// A level-88 condition-name, optionally subscripted when it belongs to a table.
     ConditionName {
         name: String,
         indices: Vec<Expression>,
+        span: Span,
+    },
+    Class {
+        operand: Expression,
+        class: ClassKind,
+        negated: bool,
         span: Span,
     },
     Relation {

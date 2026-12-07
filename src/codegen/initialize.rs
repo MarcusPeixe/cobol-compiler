@@ -1,9 +1,10 @@
 //! INITIALIZE of DISPLAY data items.
 
 use super::Generator;
+use super::data::figurative_byte;
 use super::expr::{Class, Place, class_of, name_and_indices};
-use crate::parser::InitializeStatement;
-use crate::semantic::ItemLayout;
+use crate::parser::{Expression, InitializeCategory, InitializeReplacing, InitializeStatement};
+use crate::semantic::{DataType, ItemLayout};
 use crate::source::Span;
 
 impl<'a> Generator<'a> {
@@ -30,11 +31,13 @@ impl<'a> Generator<'a> {
                 &base,
                 &mut Vec::new(),
                 repeat_target,
+                &node.replacing,
                 node.span,
             );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn initialize_item(
         &mut self,
         item: &'a ItemLayout,
@@ -42,6 +45,7 @@ impl<'a> Generator<'a> {
         base: &str,
         loops: &mut Vec<(String, usize)>,
         repeat: bool,
+        replacing: &[InitializeReplacing],
         span: Span,
     ) {
         if item.name == "FILLER" {
@@ -72,7 +76,90 @@ impl<'a> Generator<'a> {
                 self.emit("mul $t0, $t0, $t1");
                 self.emit("addu $a0, $a0, $t0");
             }
-            if class_of(item) == Class::Edited {
+            let class = class_of(item);
+            let category = match class {
+                Class::Plain => InitializeCategory::Numeric,
+                Class::Edited => {
+                    if item
+                        .picture
+                        .as_ref()
+                        .is_some_and(|info| info.data_type == DataType::Numeric)
+                    {
+                        InitializeCategory::NumericEdited
+                    } else {
+                        InitializeCategory::AlphanumericEdited
+                    }
+                }
+                Class::Text => {
+                    if item
+                        .picture
+                        .as_ref()
+                        .is_some_and(|info| info.data_type == DataType::Alphabetic)
+                    {
+                        InitializeCategory::Alphabetic
+                    } else {
+                        InitializeCategory::Alphanumeric
+                    }
+                }
+            };
+            if let Some(rep) = replacing.iter().find(|rep| rep.category == category) {
+                match &rep.value {
+                    Expression::FigurativeConstant(word, _)
+                        if !(class == Class::Edited
+                            && matches!(word.as_str(), "ZERO" | "ZEROS" | "ZEROES")) =>
+                    {
+                        self.emit(format!("li $a1, {}", item.element_size));
+                        self.emit(format!("li $a2, {}", figurative_byte(word)));
+                        self.emit("jal rt_fill");
+                    }
+                    _ if class == Class::Plain => {
+                        let Some(info) = &item.picture else {
+                            self.unsupported(span, "INITIALIZE of an item without a picture");
+                            return;
+                        };
+                        self.emit("addiu $sp, $sp, -4");
+                        self.emit("sw $a0, 0($sp)");
+                        let scale = self.gen_num(&rep.value);
+                        self.rescale(scale, info.scale as u32);
+                        self.emit("move $a3, $v0");
+                        self.emit("lw $a0, 0($sp)");
+                        self.emit("addiu $sp, $sp, 4");
+                        self.emit(format!("li $a1, {}", item.element_size));
+                        self.emit(format!("li $a2, {}", usize::from(info.signed)));
+                        self.emit("jal rt_num_store");
+                    }
+                    _ if class == Class::Edited => {
+                        let Some(info) = &item.picture else {
+                            self.unsupported(span, "INITIALIZE of an item without a picture");
+                            return;
+                        };
+                        self.emit("addiu $sp, $sp, -4");
+                        self.emit("sw $a0, 0($sp)");
+                        let scale = self.gen_num(&rep.value);
+                        self.rescale(scale, info.scale as u32);
+                        self.emit("move $a2, $v0");
+                        self.emit("lw $a0, 0($sp)");
+                        self.emit("addiu $sp, $sp, 4");
+                        let (pattern_text, digit_count) = super::wide::edit_shape(info);
+                        self.edit_digits_size = self.edit_digits_size.max(digit_count);
+                        let picture = self.literal(pattern_text.as_bytes());
+                        self.emit(format!("la $a1, {picture}"));
+                        self.emit("jal rt_edit");
+                    }
+                    _ => {
+                        self.emit("addiu $sp, $sp, -4");
+                        self.emit("sw $a0, 0($sp)");
+                        if !self.gen_text(&rep.value) {
+                            self.emit("addiu $sp, $sp, 4");
+                            return;
+                        }
+                        self.emit("lw $a2, 0($sp)");
+                        self.emit("addiu $sp, $sp, 4");
+                        self.emit(format!("li $a3, {}", item.element_size));
+                        self.emit("jal rt_copy_pad");
+                    }
+                }
+            } else if class == Class::Edited {
                 let Some(info) = &item.picture else {
                     self.unsupported(span, "INITIALIZE of an item without a picture");
                     return;
@@ -84,18 +171,14 @@ impl<'a> Generator<'a> {
                 self.emit("li $a2, 0");
                 self.emit("jal rt_edit");
             } else {
-                let fill = if class_of(item) == Class::Plain {
-                    b'0'
-                } else {
-                    b' '
-                };
+                let fill = if class == Class::Plain { b'0' } else { b' ' };
                 self.emit(format!("li $a1, {}", item.element_size));
                 self.emit(format!("li $a2, {fill}"));
                 self.emit("jal rt_fill");
             }
         } else {
             for child in &item.children {
-                self.initialize_item(child, root_offset, base, loops, true, span);
+                self.initialize_item(child, root_offset, base, loops, true, replacing, span);
             }
         }
         if let Some((counter, top, count)) = occurrence_loop {

@@ -68,6 +68,11 @@ fn test_filler() {
 }
 
 #[test]
+fn test_linkage() {
+    test_semantic_golden("semantic_test_linkage.cob");
+}
+
+#[test]
 fn test_prog001_divisoes() {
     test_semantic_golden("prog001_divisoes.cob");
 }

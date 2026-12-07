@@ -2,12 +2,12 @@
 
 use super::data::figurative_byte;
 use super::expr::{Class, Kind, Place, class_of, name_and_indices};
-use super::{Generator, expression_span, index_label};
+use super::{Generator, expression_span};
 use crate::parser::{
-    AcceptStatement, AddStatement, BinaryOperator, Condition, DisplayItem, DisplayStatement,
-    DivideStatement, EvaluateChoice, EvaluateStatement, Expression, IfStatement, MoveStatement,
-    MultiplyStatement, PerformStatement, PerformVarying, SearchStatement, SetKind, SetStatement,
-    Statement, SubtractStatement,
+    AcceptFrom, AcceptStatement, AddStatement, BinaryOperator, CallPassingMode, CallStatement,
+    Condition, DisplayItem, DisplayStatement, DivideStatement, EvaluateChoice, EvaluateStatement,
+    Expression, IfStatement, MoveStatement, MultiplyStatement, PerformStatement, PerformVarying,
+    SearchStatement, SetKind, SetStatement, Statement, SubtractStatement,
 };
 use crate::source::Span;
 
@@ -112,7 +112,27 @@ impl Generator<'_> {
                 self.emit("li $v0, 10");
                 self.emit("syscall");
             }
+            Statement::Goback(_) => {
+                if self.is_subprogram {
+                    self.emit(format!("j {}return", self.prefix));
+                } else {
+                    self.emit("li $v0, 10");
+                    self.emit("syscall");
+                }
+            }
+            Statement::ExitProgram(_) => {
+                if self.is_subprogram {
+                    self.emit(format!("j {}return", self.prefix));
+                }
+            }
             Statement::Continue(_) | Statement::Exit(_) => {}
+            Statement::ExitPerform { cycle, span } => match self.loop_stack.last() {
+                Some((top, end)) => {
+                    let target = if *cycle { top } else { end }.clone();
+                    self.emit(format!("j {target}"));
+                }
+                None => self.unsupported(*span, "EXIT PERFORM outside a loop"),
+            },
             Statement::Accept(node) => self.accept(node),
             Statement::Compute(node) => {
                 self.arithmetic(&[], |this| this.assign(&node.target, &node.expression));
@@ -144,7 +164,7 @@ impl Generator<'_> {
             Statement::Write(node) => self.write(node),
             Statement::Start(node) => self.start_indexed(node),
             Statement::Initialize(node) => self.initialize(node),
-            Statement::Call(node) => self.unsupported(node.span, "CALL"),
+            Statement::Call(node) => self.call(node),
             Statement::String(node) => self.string(node),
             Statement::Unstring(node) => self.unstring(node),
         }
@@ -188,11 +208,21 @@ impl Generator<'_> {
                 }
             }
             Expression::Identifier(name, span) | Expression::Subscript { name, span, .. } => {
-                if let Some(Place::Index(index)) = self.place(name) {
-                    self.emit(format!("lw $a0, {}", index_label(&index)));
-                    self.emit("li $v0, 1");
-                    self.emit("syscall");
-                    return;
+                match self.place(name) {
+                    Some(Place::Index(index)) => {
+                        self.emit(format!("lw $a0, {}", self.index_label(&index)));
+                        self.emit("li $v0, 1");
+                        self.emit("syscall");
+                        return;
+                    }
+                    Some(Place::ReturnCode) => {
+                        self.needs_return_code = true;
+                        self.emit("lw $a0, return_code");
+                        self.emit("li $v0, 1");
+                        self.emit("syscall");
+                        return;
+                    }
+                    _ => {}
                 }
                 let indices = name_and_indices(expression).map_or(&[][..], |(_, i)| i);
                 if let Some(item) = self.gen_addr(name, indices, *span) {
@@ -223,7 +253,7 @@ impl Generator<'_> {
         }
         let (name, _) = name_and_indices(target)?;
         match self.place(name)? {
-            Place::Index(_) => Some(None),
+            Place::Index(_) | Place::ReturnCode => Some(None),
             Place::Item(resolved) => Some(Some(class_of(resolved.item()))),
         }
     }
@@ -318,7 +348,121 @@ impl Generator<'_> {
         self.store_num(target, scale);
     }
 
+    fn call(&mut self, node: &CallStatement) {
+        let Expression::StringLiteral(name, _) = &node.program else {
+            self.unsupported(node.span, "CALL");
+            return;
+        };
+        let Some(target) = self.subprograms.get(&name.to_ascii_uppercase()).cloned() else {
+            self.unsupported(node.span, "CALL");
+            return;
+        };
+        for (arg, (ptr_label, param_size)) in node.using.iter().zip(target.param_ptrs.iter()) {
+            if arg.mode == CallPassingMode::Reference
+                && let Some((arg_name, indices)) = name_and_indices(&arg.expression)
+                && matches!(self.place(arg_name), Some(Place::Item(_)))
+            {
+                let span = expression_span(&arg.expression);
+                if self.gen_addr(arg_name, indices, span).is_some() {
+                    self.emit(format!("sw $a0, {ptr_label}"));
+                }
+            } else {
+                let copy_size = match name_and_indices(&arg.expression)
+                    .and_then(|(arg_name, _)| self.place(arg_name))
+                {
+                    Some(Place::Item(resolved)) => resolved.item().element_size.max(1),
+                    _ => (*param_size).max(1),
+                };
+                if let Some((arg_name, indices)) = name_and_indices(&arg.expression)
+                    && matches!(self.place(arg_name), Some(Place::Item(_)))
+                {
+                    self.emit(format!("li $a0, {copy_size}"));
+                    self.emit("li $v0, 9");
+                    self.emit("syscall");
+                    self.emit(format!("sw $v0, {ptr_label}"));
+                    let span = expression_span(&arg.expression);
+                    if self.gen_addr(arg_name, indices, span).is_some() {
+                        self.emit(format!("li $a1, {copy_size}"));
+                        self.emit(format!("lw $a2, {ptr_label}"));
+                        self.emit(format!("li $a3, {copy_size}"));
+                        self.emit("jal rt_copy_pad");
+                    }
+                } else if self.kind(&arg.expression) == Kind::Text {
+                    if self.gen_text(&arg.expression) {
+                        self.emit("addiu $sp, $sp, -8");
+                        self.emit("sw $a0, 0($sp)");
+                        self.emit("sw $a1, 4($sp)");
+                        self.emit(format!("li $a0, {copy_size}"));
+                        self.emit("li $v0, 9");
+                        self.emit("syscall");
+                        self.emit(format!("sw $v0, {ptr_label}"));
+                        self.emit("move $a2, $v0");
+                        self.emit(format!("li $a3, {copy_size}"));
+                        self.emit("lw $a0, 0($sp)");
+                        self.emit("lw $a1, 4($sp)");
+                        self.emit("addiu $sp, $sp, 8");
+                        self.emit("jal rt_copy_pad");
+                    }
+                } else {
+                    let scale = self.gen_num(&arg.expression);
+                    self.rescale(scale, 0);
+                    self.push_v0();
+                    self.emit(format!("li $a0, {copy_size}"));
+                    self.emit("li $v0, 9");
+                    self.emit("syscall");
+                    self.emit(format!("sw $v0, {ptr_label}"));
+                    self.emit("move $a0, $v0");
+                    self.emit(format!("li $a1, {copy_size}"));
+                    self.emit("li $a2, 0");
+                    self.pop("$a3");
+                    self.emit("jal rt_num_store");
+                }
+            }
+        }
+        self.emit(format!("jal {}", target.entry_label));
+        if let Some(returning) = &node.returning {
+            self.needs_return_code = true;
+            self.emit("lw $v0, return_code");
+            self.store_num(returning, 0);
+        }
+    }
+
     fn accept(&mut self, node: &AcceptStatement) {
+        if let Some(from) = node.from {
+            self.needs_datetime = true;
+            let mode = match from {
+                AcceptFrom::Date => 0,
+                AcceptFrom::DateYyyyMmDd => 1,
+                AcceptFrom::Day => 2,
+                AcceptFrom::DayYyyyDdd => 3,
+                AcceptFrom::DayOfWeek => 4,
+                AcceptFrom::Time => 5,
+            };
+            self.emit(format!("li $a0, {mode}"));
+            self.emit("jal rt_datetime");
+            match self.target_class(&node.target) {
+                Some(Some(Class::Text)) => {
+                    self.push_v0();
+                    if self.gen_text(&node.target) {
+                        self.emit("move $a2, $a0");
+                        self.emit("move $a3, $a1");
+                        self.emit("la $a0, fn_buf");
+                        self.pop("$a1");
+                        self.emit("jal rt_copy_pad");
+                    } else {
+                        self.pop("$t0");
+                    }
+                }
+                Some(_) => {
+                    self.emit("la $a0, fn_buf");
+                    self.emit("move $a1, $v0");
+                    self.emit("jal rt_num_load");
+                    self.store_num(&node.target, 0);
+                }
+                None => self.unsupported(node.span, "this ACCEPT target"),
+            }
+            return;
+        }
         if self.accept_wide(&node.target) {
             return;
         }
@@ -532,6 +676,43 @@ impl Generator<'_> {
     }
 
     fn set(&mut self, node: &SetStatement) {
+        if node.kind == SetKind::To
+            && matches!(
+                &node.value,
+                Expression::FigurativeConstant(word, _) if word == "TRUE"
+            )
+        {
+            for target in &node.targets {
+                let Some((name, indices)) = name_and_indices(target) else {
+                    self.unsupported(node.span, "SET target TO TRUE");
+                    continue;
+                };
+                let Some(definition) = self.resolve_condition_name_def(name) else {
+                    self.unsupported(node.span, &format!("SET unknown condition-name {name}"));
+                    continue;
+                };
+                let Some(first_val) = definition.values.first() else {
+                    self.unsupported(
+                        node.span,
+                        &format!("SET condition-name {name} without VALUE"),
+                    );
+                    continue;
+                };
+                let parent_name = definition.qualifiers.join(" OF ");
+                let parent_expr = if indices.is_empty() {
+                    Expression::Identifier(parent_name, node.span)
+                } else {
+                    Expression::Subscript {
+                        name: parent_name,
+                        indices: indices.to_vec(),
+                        span: node.span,
+                    }
+                };
+                let value_expr = super::expr::literal_expression(&first_val.first);
+                self.move_one(&value_expr, &parent_expr, node.span);
+            }
+            return;
+        }
         for target in &node.targets {
             let value = match node.kind {
                 SetKind::To => node.value.clone(),
@@ -580,7 +761,7 @@ impl Generator<'_> {
         let at_end = self.new_label("search_at_end");
         let end = self.new_label("search_end");
         self.label(&top);
-        self.emit(format!("lw $t0, {}", index_label(&index)));
+        self.emit(format!("lw $t0, {}", self.index_label(&index)));
         self.emit(format!("li $t1, {count}"));
         self.emit(format!("bgt $t0, $t1, {at_end}"));
         for when in &node.whens {
@@ -660,19 +841,19 @@ impl Generator<'_> {
         self.emit(format!("bgt $t0, $t1, {at_end}"));
         self.emit("addu $t2, $t0, $t1");
         self.emit("srl $t2, $t2, 1");
-        self.emit(format!("sw $t2, {}", index_label(index)));
+        self.emit(format!("sw $t2, {}", self.index_label(index)));
         self.gen_cond(&when.condition, &found, true);
         self.gen_cond(
             &relation(key, BinaryOperator::LessThan, search_value),
             &less,
             true,
         );
-        self.emit(format!("lw $t0, {}", index_label(index)));
+        self.emit(format!("lw $t0, {}", self.index_label(index)));
         self.emit("addiu $t0, $t0, -1");
         self.emit(format!("sw $t0, {high}"));
         self.emit(format!("j {top}"));
         self.label(&less);
-        self.emit(format!("lw $t0, {}", index_label(index)));
+        self.emit(format!("lw $t0, {}", self.index_label(index)));
         self.emit("addiu $t0, $t0, 1");
         self.emit(format!("sw $t0, {low}"));
         self.emit(format!("j {top}"));
@@ -758,7 +939,9 @@ impl Generator<'_> {
         self.emit(format!("blez $t0, {end}"));
         self.emit("addiu $t0, $t0, -1");
         self.emit(format!("sw $t0, {counter}"));
+        self.loop_stack.push((top.clone(), end.clone()));
         body(self);
+        self.loop_stack.pop();
         self.emit(format!("j {top}"));
         self.label(&end);
     }
@@ -768,7 +951,9 @@ impl Generator<'_> {
         let end = self.new_label("until_end");
         self.label(&top);
         self.gen_cond(condition, &end, true);
+        self.loop_stack.push((top.clone(), end.clone()));
         body(self);
+        self.loop_stack.pop();
         self.emit(format!("j {top}"));
         self.label(&end);
     }
@@ -778,6 +963,19 @@ impl Generator<'_> {
         self.perform_until(&node.condition, |this| {
             match &node.paragraph {
                 Some(paragraph) => this.perform(paragraph, paragraph, node.span),
+                None if has_exit_perform_cycle(&node.body) => {
+                    let end = this
+                        .loop_stack
+                        .last()
+                        .expect("perform_until pushed loop")
+                        .1
+                        .clone();
+                    let step = this.new_label("varying_step");
+                    this.loop_stack.push((step.clone(), end));
+                    this.statements(&node.body);
+                    this.loop_stack.pop();
+                    this.label(&step);
+                }
                 None => this.statements(&node.body),
             }
             let next = binary(node.variable.clone(), BinaryOperator::Add, node.by.clone());
@@ -845,4 +1043,15 @@ impl Generator<'_> {
             }
         }
     }
+}
+
+fn has_exit_perform_cycle(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::ExitPerform { cycle: true, .. } => true,
+        Statement::Perform(PerformStatement::Inline(_))
+        | Statement::Perform(PerformStatement::Varying(_)) => false,
+        other => nested_statements(other)
+            .into_iter()
+            .any(has_exit_perform_cycle),
+    })
 }

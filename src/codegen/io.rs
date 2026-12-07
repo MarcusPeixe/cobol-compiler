@@ -31,8 +31,8 @@ impl Generator<'_> {
         self.label(&top);
         self.emit("li $t1, 32");
         self.emit(format!("bge $t0, $t1, {end}"));
-        for number in 0..self.layout.files.len() {
-            self.emit(format!("lw $t1, file_fd_{number}"));
+        for fd_label in self.all_file_fd_labels.clone() {
+            self.emit(format!("lw $t1, {fd_label}"));
             self.emit(format!("beq $t0, $t1, {next}"));
         }
         self.emit("move $a0, $t0");
@@ -140,7 +140,9 @@ impl Generator<'_> {
                 let not_found = self.new_label("open_not_found");
                 let done = self.new_label("open_done");
                 let already_open = self.new_label("open_already_open");
-                self.emit(format!("lw $t0, file_fd_{number}"));
+                let fd_label = self.file_sym("fd", number);
+                let mode_label = self.file_sym("mode", number);
+                self.emit(format!("lw $t0, {fd_label}"));
                 self.emit(format!("bgez $t0, {already_open}"));
                 self.emit("la $t0, tmp_buf");
                 self.emit("move $t1, $a0");
@@ -174,13 +176,13 @@ impl Generator<'_> {
                 self.emit("li $a2, 0");
                 self.emit("li $v0, 13");
                 self.emit("syscall");
-                self.emit(format!("sw $v0, file_fd_{number}"));
+                self.emit(format!("sw $v0, {fd_label}"));
                 self.emit(format!(
                     "bltz $v0, {}",
                     if flags == 0 { &not_found } else { &failed }
                 ));
                 self.emit(format!("li $t0, {}", if flags == 0 { 1 } else { 2 }));
-                self.emit(format!("sw $t0, file_mode_{number}"));
+                self.emit(format!("sw $t0, {mode_label}"));
                 self.file_status(name, *span, "0");
                 self.emit(format!("j {done}"));
                 self.label(&failed);
@@ -211,13 +213,15 @@ impl Generator<'_> {
             }
             let failed = self.new_label("close_failed");
             let done = self.new_label("close_done");
-            self.emit(format!("lw $a0, file_fd_{number}"));
+            let fd_label = self.file_sym("fd", number);
+            let mode_label = self.file_sym("mode", number);
+            self.emit(format!("lw $a0, {fd_label}"));
             self.emit(format!("bltz $a0, {failed}"));
             self.emit("li $v0, 16");
             self.emit("syscall");
             self.emit("li $t0, -1");
-            self.emit(format!("sw $t0, file_fd_{number}"));
-            self.emit(format!("sw $zero, file_mode_{number}"));
+            self.emit(format!("sw $t0, {fd_label}"));
+            self.emit(format!("sw $zero, {mode_label}"));
             self.file_status(name, *span, "0");
             self.emit(format!("j {done}"));
             self.label(&failed);
@@ -277,7 +281,9 @@ impl Generator<'_> {
         let failed = self.new_label("write_failed");
         let bad_mode = self.new_label("write_bad_mode");
         let done = self.new_label("write_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 2");
         self.emit(format!("bne $t0, $t1, {bad_mode}"));
         let advancing_state = node
@@ -295,14 +301,14 @@ impl Generator<'_> {
         }
         self.emit("move $a1, $a0");
         self.emit(format!("li $a2, {size}"));
-        self.emit(format!("lw $a0, file_fd_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
         self.emit("li $v0, 15");
         self.emit("syscall");
         self.emit(format!("li $t0, {size}"));
         self.emit(format!("bne $v0, $t0, {failed}"));
         if self.is_line_sequential(&file) && node.advancing.is_none() {
             let nl = self.literal(b"\n");
-            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit(format!("lw $a0, {fd_label}"));
             self.emit(format!("la $a1, {nl}"));
             self.emit("li $a2, 1");
             self.emit("li $v0, 15");
@@ -350,10 +356,11 @@ impl Generator<'_> {
     pub(super) fn write_advancing(&mut self, number: usize, count: &str, byte: &str, failed: &str) {
         let top = self.new_label("write_advancing");
         let done = self.new_label("write_advancing_done");
+        let fd_label = self.file_sym("fd", number);
         self.label(&top);
         self.emit(format!("lw $t0, {count}"));
         self.emit(format!("beqz $t0, {done}"));
-        self.emit(format!("lw $a0, file_fd_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
         self.emit(format!("la $a1, {byte}"));
         self.emit("li $a2, 1");
         self.emit("li $v0, 15");
@@ -419,7 +426,10 @@ impl Generator<'_> {
         let partial = self.new_label("read_partial");
         let bad_mode = self.new_label("read_bad_mode");
         let done = self.new_label("read_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("bne $t0, $t1, {bad_mode}"));
         if line_sequential {
@@ -427,11 +437,11 @@ impl Generator<'_> {
             let pad_loop = self.new_label("line_pad_loop");
             let read_body = self.new_label("line_read_body");
             let check_eof = self.new_label("line_check_eof");
-            self.emit(format!("la $t5, file_buf_{number}"));
+            self.emit(format!("la $t5, {buf_label}"));
             self.emit("li $t6, 0");
             self.emit("li $t7, 0");
             self.label(&read_loop);
-            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit(format!("lw $a0, {fd_label}"));
             self.emit("la $a1, tmp_buf");
             self.emit("li $a2, 1");
             self.emit("li $v0, 14");
@@ -462,8 +472,8 @@ impl Generator<'_> {
             self.emit(format!("j {pad_loop}"));
             self.label(&read_body);
         } else {
-            self.emit(format!("lw $a0, file_fd_{number}"));
-            self.emit(format!("la $a1, file_buf_{number}"));
+            self.emit(format!("lw $a0, {fd_label}"));
+            self.emit(format!("la $a1, {buf_label}"));
             self.emit(format!("li $a2, {size}"));
             self.emit("li $v0, 14");
             self.emit("syscall");

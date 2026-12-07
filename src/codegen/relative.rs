@@ -68,9 +68,15 @@ impl Generator<'_> {
         let load_failed = self.new_label("rel_load_failed");
         let already = self.new_label("rel_open_already");
         let done = self.new_label("rel_open_done");
-        self.emit(format!("lw $t0, file_fd_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        let path_label = self.file_sym("path", number);
+        let rel_head_label = self.file_sym("relative_head", number);
+        let rel_max_label = self.file_sym("relative_max", number);
+        let rel_cursor_label = self.file_sym("relative_cursor", number);
+        self.emit(format!("lw $t0, {fd_label}"));
         self.emit(format!("bgez $t0, {already}"));
-        self.emit(format!("la $t0, file_path_{number}"));
+        self.emit(format!("la $t0, {path_label}"));
         self.emit("move $t1, $a0");
         self.emit("move $t2, $a1");
         self.emit("li $t3, 0");
@@ -96,38 +102,38 @@ impl Generator<'_> {
         self.emit(format!("j {trim}"));
         self.label(&terminate);
         self.emit("sb $zero, 0($t0)");
-        self.emit(format!("sw $zero, file_relative_head_{number}"));
-        self.emit(format!("sw $zero, file_relative_max_{number}"));
+        self.emit(format!("sw $zero, {rel_head_label}"));
+        self.emit(format!("sw $zero, {rel_max_label}"));
         self.emit("li $t0, 1");
-        self.emit(format!("sw $t0, file_relative_cursor_{number}"));
-        self.emit(format!("la $a0, file_path_{number}"));
+        self.emit(format!("sw $t0, {rel_cursor_label}"));
+        self.emit(format!("la $a0, {path_label}"));
         self.emit(format!("li $a1, {flags}"));
         self.emit("li $a2, 0");
         self.emit("li $v0, 13");
         self.emit("syscall");
-        self.emit(format!("sw $v0, file_fd_{number}"));
+        self.emit(format!("sw $v0, {fd_label}"));
         self.emit(format!(
             "bltz $v0, {}",
             if flags == 0 { &not_found } else { &failed }
         ));
         if flags == 0 {
             self.emit("move $a0, $v0");
-            self.emit(format!("la $a1, file_relative_head_{number}"));
-            self.emit(format!("la $a2, file_relative_max_{number}"));
+            self.emit(format!("la $a1, {rel_head_label}"));
+            self.emit(format!("la $a2, {rel_max_label}"));
             self.emit(format!("li $a3, {size}"));
             self.emit("jal rt_relative_load");
             self.emit(format!("bltz $v0, {load_failed}"));
         }
         if mode == "I-O" {
-            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit(format!("lw $a0, {fd_label}"));
             self.emit("li $v0, 16");
             self.emit("syscall");
-            self.emit(format!("la $a0, file_path_{number}"));
+            self.emit(format!("la $a0, {path_label}"));
             self.emit("li $a1, 1");
             self.emit("li $a2, 0");
             self.emit("li $v0, 13");
             self.emit("syscall");
-            self.emit(format!("sw $v0, file_fd_{number}"));
+            self.emit(format!("sw $v0, {fd_label}"));
             self.emit(format!("bltz $v0, {failed}"));
         }
         self.emit(format!(
@@ -138,15 +144,15 @@ impl Generator<'_> {
                 _ => 3,
             }
         ));
-        self.emit(format!("sw $t0, file_mode_{number}"));
+        self.emit(format!("sw $t0, {mode_label}"));
         self.file_status(file, span, "0");
         self.emit(format!("j {done}"));
         self.label(&load_failed);
-        self.emit(format!("lw $a0, file_fd_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
         self.emit("li $v0, 16");
         self.emit("syscall");
         self.emit("li $t0, -1");
-        self.emit(format!("sw $t0, file_fd_{number}"));
+        self.emit(format!("sw $t0, {fd_label}"));
         self.label(&failed);
         self.release_leaked_descriptors();
         self.file_status(file, span, "30");
@@ -184,7 +190,11 @@ impl Generator<'_> {
         let missing = self.new_label("rel_read_missing");
         let bad_mode = self.new_label("rel_read_mode");
         let done = self.new_label("rel_read_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let rel_head_label = self.file_sym("relative_head", number);
+        let rel_cursor_label = self.file_sym("relative_cursor", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -196,18 +206,18 @@ impl Generator<'_> {
             self.rescale(scale, 0);
             self.emit(format!("sw $v0, {key_word}"));
         } else {
-            self.emit(format!("lw $t0, file_relative_cursor_{number}"));
+            self.emit(format!("lw $t0, {rel_cursor_label}"));
             self.emit(format!("sw $t0, {key_word}"));
         }
-        self.emit(format!("lw $a0, file_relative_head_{number}"));
+        self.emit(format!("lw $a0, {rel_head_label}"));
         self.emit(format!("lw $a1, {key_word}"));
-        self.emit(format!("la $a2, file_buf_{number}"));
+        self.emit(format!("la $a2, {buf_label}"));
         self.emit(format!("li $a3, {size}"));
         self.emit("jal rt_relative_get");
         self.emit(format!("beqz $v0, {missing}"));
         self.emit(format!("lw $t0, {key_word}"));
         self.emit("addiu $t0, $t0, 1");
-        self.emit(format!("sw $t0, file_relative_cursor_{number}"));
+        self.emit(format!("sw $t0, {rel_cursor_label}"));
         if let Some(into) = &node.into {
             self.move_one(&record_expr, into, node.span);
         }
@@ -267,7 +277,11 @@ impl Generator<'_> {
         let duplicate = self.new_label("rel_write_duplicate");
         let failed = self.new_label("rel_write_failed");
         let done = self.new_label("rel_write_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let rel_head_label = self.file_sym("relative_head", number);
+        let rel_max_label = self.file_sym("relative_max", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 2");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -278,23 +292,23 @@ impl Generator<'_> {
         let key_word = self.new_word("relative_write_key");
         self.emit(format!("sw $v0, {key_word}"));
         self.emit(format!("blez $v0, {invalid}"));
-        self.emit(format!("lw $t0, file_relative_max_{number}"));
+        self.emit(format!("lw $t0, {rel_max_label}"));
         self.emit("addiu $t0, $t0, 1");
         self.emit(format!("bgt $v0, $t0, {sequence_error}"));
-        self.emit(format!("lw $a0, file_relative_head_{number}"));
+        self.emit(format!("lw $a0, {rel_head_label}"));
         self.emit(format!("lw $a1, {key_word}"));
         self.emit("jal rt_relative_contains");
         self.emit(format!("bnez $v0, {duplicate}"));
-        self.emit(format!("la $a0, file_relative_head_{number}"));
+        self.emit(format!("la $a0, {rel_head_label}"));
         self.emit(format!("lw $a1, {key_word}"));
-        self.emit(format!("la $a2, file_buf_{number}"));
+        self.emit(format!("la $a2, {buf_label}"));
         self.emit(format!("li $a3, {size}"));
         self.emit("jal rt_relative_set");
         self.emit(format!("bltz $v0, {failed}"));
         self.emit(format!("lw $t0, {key_word}"));
-        self.emit(format!("lw $t1, file_relative_max_{number}"));
+        self.emit(format!("lw $t1, {rel_max_label}"));
         self.emit(format!("ble $t0, $t1, {done}_max_ok"));
-        self.emit(format!("sw $t0, file_relative_max_{number}"));
+        self.emit(format!("sw $t0, {rel_max_label}"));
         self.label(&format!("{done}_max_ok"));
         self.file_status(file, node.span, "0");
         if let Some(body) = &node.handlers.not_invalid_key {
@@ -341,7 +355,11 @@ impl Generator<'_> {
         let missing = self.new_label("rel_start_missing");
         let bad_mode = self.new_label("rel_start_mode");
         let done = self.new_label("rel_start_done");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let mode_label = self.file_sym("mode", number);
+        let rel_head_label = self.file_sym("relative_head", number);
+        let rel_max_label = self.file_sym("relative_max", number);
+        let rel_cursor_label = self.file_sym("relative_cursor", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {done}_mode_ok"));
         self.emit("li $t1, 3");
@@ -376,7 +394,7 @@ impl Generator<'_> {
         );
         if descending {
             self.emit(format!("lw $t0, {candidate}"));
-            self.emit(format!("lw $t1, file_relative_max_{number}"));
+            self.emit(format!("lw $t1, {rel_max_label}"));
             self.emit(format!("ble $t0, $t1, {done}_candidate_ok"));
             self.emit(format!("sw $t1, {candidate}"));
             self.label(&format!("{done}_candidate_ok"));
@@ -387,10 +405,10 @@ impl Generator<'_> {
             self.emit(format!("bltz $t0, {missing}"));
             self.emit(format!("beqz $t0, {missing}"));
         } else {
-            self.emit(format!("lw $t1, file_relative_max_{number}"));
+            self.emit(format!("lw $t1, {rel_max_label}"));
             self.emit(format!("bgt $t0, $t1, {missing}"));
         }
-        self.emit(format!("lw $a0, file_relative_head_{number}"));
+        self.emit(format!("lw $a0, {rel_head_label}"));
         self.emit(format!("lw $a1, {candidate}"));
         self.emit("jal rt_relative_contains");
         self.emit(format!("bnez $v0, {found}"));
@@ -407,7 +425,7 @@ impl Generator<'_> {
         self.emit(format!("j {top}"));
         self.label(&found);
         self.emit(format!("lw $t0, {candidate}"));
-        self.emit(format!("sw $t0, file_relative_cursor_{number}"));
+        self.emit(format!("sw $t0, {rel_cursor_label}"));
         self.file_status(file, node.span, "0");
         if let Some(body) = &node.handlers.not_invalid_key {
             self.statements(body);
@@ -432,7 +450,12 @@ impl Generator<'_> {
         let close_fd = self.new_label("rel_close_fd");
         let save_file = self.new_label("rel_close_save");
         let bad_close = self.new_label("rel_close_bad");
-        self.emit(format!("lw $t0, file_mode_{number}"));
+        let fd_label = self.file_sym("fd", number);
+        let mode_label = self.file_sym("mode", number);
+        let buf_label = self.file_sym("buf", number);
+        let rel_head_label = self.file_sym("relative_head", number);
+        let rel_max_label = self.file_sym("relative_max", number);
+        self.emit(format!("lw $t0, {mode_label}"));
         self.emit("li $t1, 1");
         self.emit(format!("beq $t0, $t1, {read_only}"));
         self.emit("li $t1, 2");
@@ -440,12 +463,12 @@ impl Generator<'_> {
         self.emit("li $t1, 3");
         self.emit(format!("bne $t0, $t1, {bad_close}"));
         self.label(&save_file);
-        self.emit(format!("lw $a0, file_fd_{number}"));
-        self.emit(format!("lw $a1, file_relative_head_{number}"));
-        self.emit(format!("lw $a2, file_relative_max_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
+        self.emit(format!("lw $a1, {rel_head_label}"));
+        self.emit(format!("lw $a2, {rel_max_label}"));
         self.emit(format!("li $a3, {}", self.layout.files[number].record_size));
         self.emit("addiu $sp, $sp, -4");
-        self.emit(format!("la $t0, file_buf_{number}"));
+        self.emit(format!("la $t0, {buf_label}"));
         self.emit("sw $t0, 0($sp)");
         self.emit("jal rt_relative_save");
         self.emit("addiu $sp, $sp, 4");
@@ -462,12 +485,12 @@ impl Generator<'_> {
         self.file_status(file, node.span, "42");
         self.emit(format!("j {done}"));
         self.label(&close_fd);
-        self.emit(format!("lw $a0, file_fd_{number}"));
+        self.emit(format!("lw $a0, {fd_label}"));
         self.emit("li $v0, 16");
         self.emit("syscall");
         self.emit("li $t0, -1");
-        self.emit(format!("sw $t0, file_fd_{number}"));
-        self.emit(format!("sw $zero, file_mode_{number}"));
+        self.emit(format!("sw $t0, {fd_label}"));
+        self.emit(format!("sw $zero, {mode_label}"));
         self.emit(format!("j {done}"));
         self.label(&done);
     }

@@ -2,7 +2,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use cobol_compiler::codegen::generate;
+use cobol_compiler::codegen::{
+    Subprogram, collect_static_calls, find_subprogram, generate, generate_with_subprograms,
+};
 use cobol_compiler::lexer::lex;
 use cobol_compiler::parser::parse;
 use cobol_compiler::preprocess::{FsLoader, preprocess};
@@ -938,6 +940,161 @@ fn run_line_sequential() {
     );
 }
 
+#[test]
+fn test_wave2() {
+    test_codegen_golden("codegen_test_wave2.cob");
+}
+
+#[test]
+fn run_wave2() {
+    let Some(output) = run_in_mars("codegen_test_wave2.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "-----\n05.37\n012\nPAREN-THEN\nNUM-OK\nALPHA-OK\nSET88=Y\nLEN=5\nLENOF=4\nLOOP=1\nLOOP=3\nINIT=*   |009\n"
+    );
+}
+
+#[test]
+fn test_call_subprogram() {
+    insta::assert_snapshot!(
+        "codegen_test_call_main.cob",
+        compile_linked("codegen_test_call_main.cob")
+    );
+}
+
+#[test]
+fn run_call_subprogram() {
+    let Some(output) = run_linked_in_mars("codegen_test_call_main.cob", "") else {
+        return;
+    };
+    assert_eq!(output, "TEXT=UPDATE\nVAL=015\nKEEP=KEEP\nRET=042\nRC=42\n");
+}
+
+#[test]
+fn test_accept_datetime() {
+    test_codegen_golden("codegen_test_accept_datetime.cob");
+}
+
+#[test]
+fn run_accept_datetime() {
+    let Some(output) = run_in_mars("codegen_test_accept_datetime.cob", "") else {
+        return;
+    };
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(lines.len(), 6, "unexpected lines: {lines:?}");
+
+    let d6 = lines[0].strip_prefix("D6=").expect("D6=");
+    assert_eq!(d6.len(), 6);
+    assert!(d6.bytes().all(|b| b.is_ascii_digit()));
+
+    let d8 = lines[1].strip_prefix("D8=").expect("D8=");
+    assert_eq!(d8.len(), 8);
+    assert!(d8.bytes().all(|b| b.is_ascii_digit()));
+    let yyyy: u32 = d8[0..4].parse().unwrap();
+    let mm: u32 = d8[4..6].parse().unwrap();
+    let dd: u32 = d8[6..8].parse().unwrap();
+    assert!((2020..=2100).contains(&yyyy), "year={yyyy}");
+    assert!((1..=12).contains(&mm), "month={mm}");
+    assert!((1..=31).contains(&dd), "day={dd}");
+    assert_eq!(d6, &d8[2..8]);
+
+    let day5 = lines[2].strip_prefix("DAY5=").expect("DAY5=");
+    assert_eq!(day5.len(), 5);
+    assert!(day5.bytes().all(|b| b.is_ascii_digit()));
+
+    let day7 = lines[3].strip_prefix("DAY7=").expect("DAY7=");
+    assert_eq!(day7.len(), 7);
+    assert!(day7.bytes().all(|b| b.is_ascii_digit()));
+    let ddd: u32 = day7[4..7].parse().unwrap();
+    assert!((1..=366).contains(&ddd), "ddd={ddd}");
+    assert_eq!(day5, &day7[2..7]);
+
+    let dow = lines[4].strip_prefix("DOW=").expect("DOW=");
+    let dow_num: u32 = dow.parse().unwrap();
+    assert!((1..=7).contains(&dow_num), "dow={dow_num}");
+
+    let tm = lines[5].strip_prefix("TM=").expect("TM=");
+    assert_eq!(tm.len(), 8);
+    assert!(tm.bytes().all(|b| b.is_ascii_digit()));
+    let hh: u32 = tm[0..2].parse().unwrap();
+    let mi: u32 = tm[2..4].parse().unwrap();
+    let ss: u32 = tm[4..6].parse().unwrap();
+    let cc: u32 = tm[6..8].parse().unwrap();
+    assert!(hh <= 23 && mi <= 59 && ss <= 59 && cc <= 99, "tm={tm}");
+}
+
+fn compile_linked(file_name: &str) -> String {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let examples_dir = root.join("cobol-examples");
+    let source = std::fs::read_to_string(examples_dir.join(file_name)).expect("cannot read source");
+    let mut source_map = SourceMap::default();
+    let loader = FsLoader {
+        search_dirs: vec![examples_dir.clone()],
+    };
+    let mut diagnostics = Vec::new();
+    let analyze_source = |map: &mut SourceMap, name: &str, text: String, diags: &mut Vec<_>| {
+        let file_id = map.add_file(name, text);
+        let (logical, pp) = preprocess(map, file_id, ReaderOptions::default(), &loader);
+        diags.extend(pp);
+        let (tokens, lx) = lex(&logical);
+        diags.extend(lx);
+        let (program, ps) = parse(tokens);
+        diags.extend(ps);
+        let (analyzed, sm) = analyze(&program);
+        diags.extend(sm);
+        analyzed
+    };
+
+    let main_analyzed = analyze_source(&mut source_map, file_name, source, &mut diagnostics);
+    let mut subprograms = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    visited.insert(
+        main_analyzed
+            .program
+            .identification_division
+            .program_id
+            .to_ascii_uppercase(),
+    );
+    let mut queue: std::collections::VecDeque<String> =
+        collect_static_calls(&main_analyzed.program)
+            .into_iter()
+            .collect();
+    while let Some(call_name) = queue.pop_front() {
+        let upper = call_name.to_ascii_uppercase();
+        if !visited.insert(upper.clone()) {
+            continue;
+        }
+        let Some(sub_path) = find_subprogram(std::slice::from_ref(&examples_dir), &call_name)
+        else {
+            continue;
+        };
+        let sub_src = std::fs::read_to_string(&sub_path).expect("cannot read subprogram");
+        let sub_analyzed = analyze_source(
+            &mut source_map,
+            &sub_path.display().to_string(),
+            sub_src,
+            &mut diagnostics,
+        );
+        for next in collect_static_calls(&sub_analyzed.program) {
+            queue.push_back(next);
+        }
+        subprograms.push(Subprogram {
+            call_name: upper,
+            analyzed: sub_analyzed,
+        });
+    }
+
+    let (assembly, cg_diags) = generate_with_subprograms(&main_analyzed, &subprograms);
+    diagnostics.extend(cg_diags);
+    assert!(
+        !diagnostics.iter().any(|d| d.is_error()),
+        "unexpected errors: {diagnostics:?}"
+    );
+    assembly
+}
+
 fn compile(file_name: &str) -> String {
     let (assembly, diagnostics) = compile_with_diagnostics(file_name);
     assert!(
@@ -986,7 +1143,19 @@ fn run_in_mars_in_dir(
     input: &str,
     directory: Option<&std::path::Path>,
 ) -> Option<String> {
-    let assembly = compile(file_name);
+    run_asm_in_mars(&compile(file_name), file_name, input, directory)
+}
+
+fn run_linked_in_mars(file_name: &str, input: &str) -> Option<String> {
+    run_asm_in_mars(&compile_linked(file_name), file_name, input, None)
+}
+
+fn run_asm_in_mars(
+    assembly: &str,
+    file_name: &str,
+    input: &str,
+    directory: Option<&std::path::Path>,
+) -> Option<String> {
     let path = std::env::temp_dir().join(format!(
         "cobol-compiler-{}-{}.asm",
         std::process::id(),

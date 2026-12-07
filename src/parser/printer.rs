@@ -93,10 +93,17 @@ pub fn format_program(program: &Program) -> String {
             output.push_str("    WorkingStorageSection\n");
             format_data_items(&mut output, &work_sec.data_items, 6);
         }
+        if let Some(linkage_sec) = &data_div.linkage_section {
+            output.push_str("    LinkageSection\n");
+            format_data_items(&mut output, &linkage_sec.data_items, 6);
+        }
     }
 
     if let Some(proc_div) = &program.procedure_division {
         output.push_str("  ProcedureDivision\n");
+        if !proc_div.using.is_empty() {
+            output.push_str(&format!("    Using: {}\n", proc_div.using.join(", ")));
+        }
         for (i, stmt) in proc_div.statements.iter().enumerate() {
             format_statement(&mut output, stmt, 4, i);
         }
@@ -176,16 +183,23 @@ pub(crate) fn format_data_items(output: &mut String, items: &[DataItem], indent:
         if let Some(pic) = &item.picture {
             output.push_str(&format!("{}  PIC: {}\n", ind, pic));
         }
+        if let Some(usage) = &item.usage {
+            output.push_str(&format!("{}  USAGE: {}\n", ind, usage));
+        }
         if let Some(value) = &item.value {
-            let value = match value {
-                Literal::Numeric(value, _) => value.clone(),
-                Literal::String(value, _) => format!("\"{value}\""),
-                Literal::FigurativeConstant(value, _) => value.clone(),
-            };
+            let value = format_literal(value);
             output.push_str(&format!("{}  VALUE: {}\n", ind, value));
         }
         if let Some(occurs) = &item.occurs {
             output.push_str(&format!("{}  OCCURS: {}\n", ind, occurs));
+        }
+        for key in &item.occurs_keys {
+            let dir = if key.ascending {
+                "ASCENDING"
+            } else {
+                "DESCENDING"
+            };
+            output.push_str(&format!("{}  {dir} KEY: {}\n", ind, key.keys.join(", ")));
         }
         if let Some(redefines) = &item.redefines {
             output.push_str(&format!("{}  REDEFINES: {}\n", ind, redefines));
@@ -225,6 +239,7 @@ fn format_literal(literal: &Literal) -> String {
         Literal::Numeric(value, _) => value.clone(),
         Literal::String(value, _) => format!("\"{value}\""),
         Literal::FigurativeConstant(value, _) => value.clone(),
+        Literal::All(value, _) => format!("ALL \"{value}\""),
     }
 }
 
@@ -300,6 +315,17 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                 ind,
                 format_expression(&accept_stmt.target)
             ));
+            if let Some(from) = &accept_stmt.from {
+                let source = match from {
+                    AcceptFrom::Date => "DATE",
+                    AcceptFrom::DateYyyyMmDd => "DATE YYYYMMDD",
+                    AcceptFrom::Day => "DAY",
+                    AcceptFrom::DayYyyyDdd => "DAY YYYYDDD",
+                    AcceptFrom::DayOfWeek => "DAY-OF-WEEK",
+                    AcceptFrom::Time => "TIME",
+                };
+                output.push_str(&format!("{}      from: {source}\n", ind));
+            }
         }
         Statement::Perform(perform_stmt) => {
             output.push_str(&format!("{}[{}] PERFORM\n", ind, index));
@@ -526,11 +552,21 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
         Statement::StopRun(_) => {
             output.push_str(&format!("{}[{}] STOP RUN\n", ind, index));
         }
+        Statement::Goback(_) => {
+            output.push_str(&format!("{}[{}] GOBACK\n", ind, index));
+        }
+        Statement::ExitProgram(_) => {
+            output.push_str(&format!("{}[{}] EXIT PROGRAM\n", ind, index));
+        }
         Statement::Continue(_) => {
             output.push_str(&format!("{}[{}] CONTINUE\n", ind, index));
         }
         Statement::Exit(_) => {
             output.push_str(&format!("{}[{}] EXIT\n", ind, index));
+        }
+        Statement::ExitPerform { cycle, .. } => {
+            let suffix = if *cycle { " CYCLE" } else { "" };
+            output.push_str(&format!("{}[{}] EXIT PERFORM{suffix}\n", ind, index));
         }
         Statement::GoTo(goto_stmt) => {
             output.push_str(&format!("{}[{}] GO TO\n", ind, index));
@@ -720,6 +756,20 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                 ind,
                 format_expression_list(&initialize.targets)
             ));
+            for rep in &initialize.replacing {
+                let cat = match rep.category {
+                    InitializeCategory::Alphabetic => "ALPHABETIC",
+                    InitializeCategory::Alphanumeric => "ALPHANUMERIC",
+                    InitializeCategory::Numeric => "NUMERIC",
+                    InitializeCategory::AlphanumericEdited => "ALPHANUMERIC-EDITED",
+                    InitializeCategory::NumericEdited => "NUMERIC-EDITED",
+                };
+                output.push_str(&format!(
+                    "{}      replacing {cat} by {}\n",
+                    ind,
+                    format_expression(&rep.value)
+                ));
+            }
         }
         Statement::Start(start) => {
             output.push_str(&format!("{}[{}] START\n", ind, index));
@@ -1045,6 +1095,21 @@ pub(crate) fn format_condition(cond: &Condition) -> String {
                     .join(", ");
                 format!("{name}({indices})")
             }
+        }
+        Condition::Class {
+            operand,
+            class,
+            negated,
+            ..
+        } => {
+            let kind = match class {
+                ClassKind::Numeric => "NUMERIC",
+                ClassKind::Alphabetic => "ALPHABETIC",
+                ClassKind::AlphabeticLower => "ALPHABETIC-LOWER",
+                ClassKind::AlphabeticUpper => "ALPHABETIC-UPPER",
+            };
+            let not = if *negated { "NOT " } else { "" };
+            format!("{} IS {not}{kind}", format_expression(operand))
         }
         Condition::Relation {
             left, op, right, ..

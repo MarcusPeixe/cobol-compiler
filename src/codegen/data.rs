@@ -40,6 +40,13 @@ fn value_bytes(value: &ItemValue, info: Option<&PictureInfo>, size: usize) -> Ve
         (ItemValue::Numeric(text), Some(info)) => encode_numeric(info, text),
         (ItemValue::Figurative(word), Some(info)) if is_zero(word) => encode_numeric(info, "0"),
         (ItemValue::Figurative(word), _) => vec![figurative_byte(word); size],
+        (ItemValue::All(text), _) => {
+            if text.is_empty() {
+                vec![b' '; size]
+            } else {
+                text.as_bytes().iter().copied().cycle().take(size).collect()
+            }
+        }
         (ItemValue::String(text) | ItemValue::Numeric(text), _) => text.as_bytes().to_vec(),
     };
     bytes.resize(size, b' ');
