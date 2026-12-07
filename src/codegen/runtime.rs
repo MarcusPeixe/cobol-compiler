@@ -708,3 +708,51 @@ rt_dt_time:
     li $v0, 8
     jr $ra
 "#;
+
+pub const INT_OF_DATE_RUNTIME: &str = r#"
+# rt_int_of_date: $a0 = YYYYMMDD. Returns days since 1600-12-31 (1601-01-01 = 1) in $v0.
+rt_int_of_date:
+    li $t8, 10000
+    divu $a0, $t8
+    mflo $t0
+    mfhi $t1
+    li $t8, 100
+    divu $t1, $t8
+    mflo $t1
+    mfhi $t2
+    li $t8, 2
+    bgt $t1, $t8, rt_iod_adj
+    addiu $t0, $t0, -1
+    addiu $t5, $t1, 9
+    j rt_iod_calc
+rt_iod_adj:
+    addiu $t5, $t1, -3
+rt_iod_calc:
+    li $t8, 400
+    divu $t0, $t8
+    mflo $t3
+    mfhi $t4
+    li $t8, 153
+    mul $t6, $t5, $t8
+    addiu $t6, $t6, 2
+    li $t8, 5
+    divu $t6, $t8
+    mflo $t6
+    addu $t6, $t6, $t2
+    addiu $t6, $t6, -1
+    li $t8, 365
+    mul $t7, $t4, $t8
+    srl $t8, $t4, 2
+    addu $t7, $t7, $t8
+    li $t8, 100
+    divu $t4, $t8
+    mflo $t8
+    subu $t7, $t7, $t8
+    addu $t7, $t7, $t6
+    li $t8, 146097
+    mul $t3, $t3, $t8
+    addu $v0, $t3, $t7
+    li $t8, 584693
+    subu $v0, $v0, $t8
+    jr $ra
+"#;

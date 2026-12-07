@@ -1,0 +1,81 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: WAVE4P
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-X9
+        PIC: X(09)
+        VALUE: "DESCRICAO"
+      DataItem (level 1): WS-DATE
+        PIC: 9(8)
+        VALUE: 20261207
+      DataItem (level 1): WS-MM
+        PIC: X(2)
+        VALUE: SPACES
+      DataItem (level 1): WS-OUT
+        PIC: 9(3)V99
+        VALUE: ZEROS
+      DataItem (level 1): WS-CNT
+        PIC: 9(2)
+        VALUE: ZEROS
+      DataItem (level 1): WS-G1
+        DataItem (level 5): G-NUM
+          PIC: 9(2)
+          VALUE: 12
+      DataItem (level 1): WS-G2
+        DataItem (level 5): G-NUM
+          PIC: 9(2)
+          VALUE: ZEROS
+  ProcedureDivision
+    Paragraph: MAIN-PARA
+      [0] MOVE
+            from: WS-DATE(5:2)
+            to: WS-MM
+      [1] MOVE
+            corresponding: true
+            from: WS-G1
+            to: WS-G2
+      [2] COMPUTE
+            target: WS-OUT
+            rounded: true
+            expression: 1.236
+            ON SIZE ERROR
+            [0] DISPLAY
+                  "ERR"
+            NOT ON SIZE ERROR
+            [0] DISPLAY
+                  "OK"
+      [3] ADD
+            operands: 90
+            to: G-NUM OF WS-G2
+            ON SIZE ERROR
+            [0] DISPLAY
+                  "BIG"
+            NOT ON SIZE ERROR
+            [0] DISPLAY
+                  "SMALL"
+      [4] INSPECT
+            target: FUNCTION REVERSE(WS-X9)
+            tallying: WS-CNT for LEADING SPACES
+      [5] EVALUATE
+            subject: G-NUM OF WS-G1
+            when: G-NUM OF WS-G1 < 18
+              [0] DISPLAY
+                    "LOW"
+            when: G-NUM OF WS-G1 IS NOT NUMERIC
+              [0] DISPLAY
+                    "BAD"
+            when: OTHER
+              [0] DISPLAY
+                    "OTHER"
+      [6] PERFORM
+            CHECK-EXIT
+      [7] STOP RUN
+    Paragraph: CHECK-EXIT
+      [0] EXIT PARAGRAPH
+
+DIAGNOSTICS:

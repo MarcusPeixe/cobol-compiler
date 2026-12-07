@@ -1234,6 +1234,8 @@ impl Parser {
                     Some(Ok(Statement::ExitPerform { cycle, span }))
                 } else if is_exit && self.consume_identifier_matching("PROGRAM") {
                     Some(Ok(Statement::ExitProgram(span)))
+                } else if is_exit && self.consume_identifier_matching("PARAGRAPH") {
+                    Some(Ok(Statement::ExitParagraph(span)))
                 } else {
                     Some(Ok(if is_exit {
                         Statement::Exit(span)
@@ -1331,6 +1333,10 @@ impl Parser {
             || self.is_phrase_at(&["NOT", "INVALID", "KEY"])
             || self.is_phrase_at(&["ON", "OVERFLOW"])
             || self.is_phrase_at(&["NOT", "ON", "OVERFLOW"])
+            || self.is_phrase_at(&["ON", "SIZE", "ERROR"])
+            || self.is_phrase_at(&["SIZE", "ERROR"])
+            || self.is_phrase_at(&["NOT", "ON", "SIZE", "ERROR"])
+            || self.is_phrase_at(&["NOT", "SIZE", "ERROR"])
             || matches!(
                 self.current_token().map(|token| &token.kind),
                 Some(TokenKind::Identifier(name)) if matches!(
@@ -1344,6 +1350,11 @@ impl Parser {
                         | "END-PERFORM"
                         | "END-STRING"
                         | "END-UNSTRING"
+                        | "END-ADD"
+                        | "END-SUBTRACT"
+                        | "END-MULTIPLY"
+                        | "END-DIVIDE"
+                        | "END-COMPUTE"
                 )
             )
     }
@@ -1434,11 +1445,14 @@ impl Parser {
 
     fn parse_move_statement(&mut self) -> Result<Statement, ParseError> {
         let span = self.expect_keyword(Keyword::Move)?.span;
+        let corresponding = self.consume_identifier_matching("CORRESPONDING")
+            || self.consume_identifier_matching("CORR");
         let source = self.parse_expression()?;
         self.consume_identifier_matching("TO");
         let targets = self.parse_expression_list_until(&["ON"])?;
         Ok(Statement::Move(MoveStatement {
             span,
+            corresponding,
             source,
             targets,
         }))
@@ -1447,14 +1461,19 @@ impl Parser {
     fn parse_compute_statement(&mut self) -> Result<Statement, ParseError> {
         let span = self.consume_verb("COMPUTE")?;
         let target = self.parse_expression()?;
+        let rounded = self.consume_identifier_matching("ROUNDED");
         if self.consume_relational_operator().map(|(op, _)| op) != Some(BinaryOperator::Equal) {
             return Err(ParseError::InvalidStatement);
         }
         let expression = self.parse_expression()?;
+        let (on_size_error, not_on_size_error) = self.parse_size_error_handlers("END-COMPUTE")?;
         Ok(Statement::Compute(ComputeStatement {
             span,
             target,
+            rounded,
             expression,
+            on_size_error,
+            not_on_size_error,
         }))
     }
 
@@ -1474,7 +1493,7 @@ impl Parser {
         } else {
             return Err(ParseError::InvalidStatement);
         };
-        let on_size_error = self.parse_on_size_error()?;
+        let (on_size_error, not_on_size_error) = self.parse_size_error_handlers("END-ADD")?;
 
         Ok(Statement::Add(AddStatement {
             span,
@@ -1483,6 +1502,7 @@ impl Parser {
             giving,
             giving_targets,
             on_size_error,
+            not_on_size_error,
         }))
     }
 
@@ -1498,7 +1518,7 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let on_size_error = self.parse_on_size_error()?;
+        let (on_size_error, not_on_size_error) = self.parse_size_error_handlers("END-SUBTRACT")?;
 
         Ok(Statement::Subtract(SubtractStatement {
             span,
@@ -1506,6 +1526,7 @@ impl Parser {
             from,
             giving,
             on_size_error,
+            not_on_size_error,
         }))
     }
 
@@ -1521,7 +1542,7 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let on_size_error = self.parse_on_size_error()?;
+        let (on_size_error, not_on_size_error) = self.parse_size_error_handlers("END-MULTIPLY")?;
 
         Ok(Statement::Multiply(MultiplyStatement {
             span,
@@ -1529,6 +1550,7 @@ impl Parser {
             by,
             giving,
             on_size_error,
+            not_on_size_error,
         }))
     }
 
@@ -1571,7 +1593,7 @@ impl Parser {
         } else {
             None
         };
-        let on_size_error = self.parse_on_size_error()?;
+        let (on_size_error, not_on_size_error) = self.parse_size_error_handlers("END-DIVIDE")?;
 
         Ok(Statement::Divide(DivideStatement {
             span,
@@ -1581,6 +1603,7 @@ impl Parser {
             giving,
             remainder,
             on_size_error,
+            not_on_size_error,
         }))
     }
 
@@ -1671,24 +1694,33 @@ impl Parser {
         }
     }
 
-    fn parse_on_size_error(&mut self) -> Result<Vec<Statement>, ParseError> {
-        if !self.consume_identifier_matching("ON") {
-            return Ok(Vec::new());
-        }
-        if !self.consume_identifier_matching("SIZE") || !self.consume_identifier_matching("ERROR") {
-            return Err(ParseError::InvalidStatement);
-        }
-
-        let mut statements = Vec::new();
-        while !self.at_statement_boundary() {
-            let before = self.pos;
-            if let Some(statement) = self.parse_statement_or_recover() {
-                statements.push(statement);
-            } else if before == self.pos {
+    fn parse_size_error_handlers(
+        &mut self,
+        closing: &str,
+    ) -> Result<(Vec<Statement>, Vec<Statement>), ParseError> {
+        let mut on_size_error = Vec::new();
+        let mut not_on_size_error = Vec::new();
+        for _ in 0..2 {
+            if self.is_phrase_at(&["ON", "SIZE", "ERROR"]) {
+                self.pos += 3;
+                on_size_error = self.parse_statement_block();
+            } else if self.is_phrase_at(&["SIZE", "ERROR"]) {
+                self.pos += 2;
+                on_size_error = self.parse_statement_block();
+            } else if self.is_phrase_at(&["NOT", "ON", "SIZE", "ERROR"]) {
+                self.pos += 4;
+                not_on_size_error = self.parse_statement_block();
+            } else if self.is_phrase_at(&["NOT", "SIZE", "ERROR"]) {
+                self.pos += 3;
+                not_on_size_error = self.parse_statement_block();
+            } else if self.is_identifier_at("ON") {
+                return Err(ParseError::InvalidStatement);
+            } else {
                 break;
             }
         }
-        Ok(statements)
+        self.consume_identifier_matching(closing);
+        Ok((on_size_error, not_on_size_error))
     }
 
     fn parse_display_statement(&mut self) -> Result<Statement, ParseError> {
@@ -2267,19 +2299,9 @@ impl Parser {
     fn parse_evaluate_statement(&mut self) -> Result<Statement, ParseError> {
         let span = self.consume_verb("EVALUATE")?;
         let subject = self.parse_expression()?;
-        let condition_subject = matches!(
-            &subject,
-            Expression::FigurativeConstant(word, _) if word == "TRUE" || word == "FALSE"
-        );
         let mut also_subjects = Vec::new();
-        let mut also_condition_subjects = Vec::new();
         while self.consume_identifier_matching("ALSO") {
-            let also_subject = self.parse_expression()?;
-            also_condition_subjects.push(matches!(
-                &also_subject,
-                Expression::FigurativeConstant(word, _) if word == "TRUE" || word == "FALSE"
-            ));
-            also_subjects.push(also_subject);
+            also_subjects.push(self.parse_expression()?);
         }
         let mut whens = Vec::new();
         while self.is_identifier_at("WHEN") {
@@ -2293,12 +2315,12 @@ impl Parser {
                 if self.consume_identifier_matching("OTHER") {
                     other = true;
                 } else {
-                    let mut row = vec![self.parse_evaluate_choice(condition_subject)?];
-                    for condition_subject in &also_condition_subjects {
+                    let mut row = vec![self.parse_evaluate_choice(&subject)?];
+                    for also_subject in &also_subjects {
                         if !self.consume_identifier_matching("ALSO") {
                             return Err(ParseError::InvalidStatement);
                         }
-                        row.push(self.parse_evaluate_choice(*condition_subject)?);
+                        row.push(self.parse_evaluate_choice(also_subject)?);
                     }
                     choices.push(row.remove(0));
                     also_choices.push(row);
@@ -2327,13 +2349,34 @@ impl Parser {
 
     fn parse_evaluate_choice(
         &mut self,
-        condition_subject: bool,
+        subject: &Expression,
     ) -> Result<EvaluateChoice, ParseError> {
         if self.consume_identifier_matching("ANY") {
             return Ok(EvaluateChoice::Any);
         }
+        let condition_subject = matches!(
+            subject,
+            Expression::FigurativeConstant(word, _) if word == "TRUE" || word == "FALSE"
+        );
         if condition_subject {
             return Ok(EvaluateChoice::Condition(self.parse_condition()?));
+        }
+        if let Some((class, negated, span)) = self.consume_class_condition() {
+            return Ok(EvaluateChoice::Condition(Condition::Class {
+                operand: subject.clone(),
+                class,
+                negated,
+                span,
+            }));
+        }
+        if let Some((op, op_span)) = self.consume_relational_operator() {
+            let right = self.parse_expression()?;
+            return Ok(EvaluateChoice::Condition(Condition::Relation {
+                left: subject.clone(),
+                op,
+                right,
+                span: op_span,
+            }));
         }
         let first = self.parse_expression()?;
         if self.consume_identifier_matching("THRU") || self.consume_identifier_matching("THROUGH") {

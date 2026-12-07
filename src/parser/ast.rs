@@ -203,6 +203,8 @@ pub enum Statement {
     Continue(Span),
     /// `EXIT`: no operation; marks the end point of a paragraph.
     Exit(Span),
+    /// `EXIT PARAGRAPH`: exits the currently executing paragraph/section.
+    ExitParagraph(Span),
     /// `EXIT PERFORM [CYCLE]`: exits or restarts the enclosing inline `PERFORM` loop.
     ExitPerform {
         cycle: bool,
@@ -487,6 +489,7 @@ pub struct AddStatement {
     pub giving: bool,
     pub giving_targets: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -496,6 +499,7 @@ pub struct SubtractStatement {
     pub from: Vec<Expression>,
     pub giving: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -505,6 +509,7 @@ pub struct MultiplyStatement {
     pub by: Vec<Expression>,
     pub giving: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -517,11 +522,13 @@ pub struct DivideStatement {
     pub giving: Vec<Expression>,
     pub remainder: Option<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveStatement {
     pub span: Span,
+    pub corresponding: bool,
     pub source: Expression,
     pub targets: Vec<Expression>,
 }
@@ -530,7 +537,10 @@ pub struct MoveStatement {
 pub struct ComputeStatement {
     pub span: Span,
     pub target: Expression,
+    pub rounded: bool,
     pub expression: Expression,
+    pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

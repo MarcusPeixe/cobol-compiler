@@ -107,6 +107,11 @@ fn test_call_linkage() {
 }
 
 #[test]
+fn test_wave4() {
+    test_parser_golden("parser_test_wave4.cob");
+}
+
+#[test]
 fn test_minimal_program() {
     test_parser_golden("parser_test_minimal_program.cob");
 }

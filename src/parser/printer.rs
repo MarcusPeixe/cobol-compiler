@@ -281,6 +281,9 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
         }
         Statement::Move(move_stmt) => {
             output.push_str(&format!("{}[{}] MOVE\n", ind, index));
+            if move_stmt.corresponding {
+                output.push_str(&format!("{}      corresponding: true\n", ind));
+            }
             output.push_str(&format!(
                 "{}      from: {}\n",
                 ind,
@@ -302,11 +305,20 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                 ind,
                 format_expression(&compute_stmt.target)
             ));
+            if compute_stmt.rounded {
+                output.push_str(&format!("{}      rounded: true\n", ind));
+            }
             output.push_str(&format!(
                 "{}      expression: {}\n",
                 ind,
                 format_expression(&compute_stmt.expression)
             ));
+            format_size_error_handlers(
+                output,
+                &compute_stmt.on_size_error,
+                &compute_stmt.not_on_size_error,
+                indent,
+            );
         }
         Statement::Accept(accept_stmt) => {
             output.push_str(&format!("{}[{}] ACCEPT\n", ind, index));
@@ -470,7 +482,7 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                     format_expression_list(&add.giving_targets)
                 ));
             }
-            format_size_error_statements(output, &add.on_size_error, indent);
+            format_size_error_handlers(output, &add.on_size_error, &add.not_on_size_error, indent);
         }
         Statement::Subtract(subtract) => {
             output.push_str(&format!("{}[{}] SUBTRACT\n", ind, index));
@@ -491,7 +503,12 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                     format_expression_list(&subtract.giving)
                 ));
             }
-            format_size_error_statements(output, &subtract.on_size_error, indent);
+            format_size_error_handlers(
+                output,
+                &subtract.on_size_error,
+                &subtract.not_on_size_error,
+                indent,
+            );
         }
         Statement::Multiply(multiply) => {
             output.push_str(&format!("{}[{}] MULTIPLY\n", ind, index));
@@ -512,7 +529,12 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                     format_expression_list(&multiply.giving)
                 ));
             }
-            format_size_error_statements(output, &multiply.on_size_error, indent);
+            format_size_error_handlers(
+                output,
+                &multiply.on_size_error,
+                &multiply.not_on_size_error,
+                indent,
+            );
         }
         Statement::Divide(divide) => {
             output.push_str(&format!("{}[{}] DIVIDE\n", ind, index));
@@ -547,7 +569,12 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
                     format_expression(remainder)
                 ));
             }
-            format_size_error_statements(output, &divide.on_size_error, indent);
+            format_size_error_handlers(
+                output,
+                &divide.on_size_error,
+                &divide.not_on_size_error,
+                indent,
+            );
         }
         Statement::StopRun(_) => {
             output.push_str(&format!("{}[{}] STOP RUN\n", ind, index));
@@ -563,6 +590,9 @@ pub(crate) fn format_statement(output: &mut String, stmt: &Statement, indent: us
         }
         Statement::Exit(_) => {
             output.push_str(&format!("{}[{}] EXIT\n", ind, index));
+        }
+        Statement::ExitParagraph(_) => {
+            output.push_str(&format!("{}[{}] EXIT PARAGRAPH\n", ind, index));
         }
         Statement::ExitPerform { cycle, .. } => {
             let suffix = if *cycle { " CYCLE" } else { "" };
@@ -981,15 +1011,23 @@ fn format_region(region: &InspectRegion) -> String {
     text
 }
 
-pub(crate) fn format_size_error_statements(
+pub(crate) fn format_size_error_handlers(
     output: &mut String,
-    statements: &[Statement],
+    on_size_error: &[Statement],
+    not_on_size_error: &[Statement],
     indent: usize,
 ) {
-    if !statements.is_empty() {
+    if !on_size_error.is_empty() {
         let ind = " ".repeat(indent);
         output.push_str(&format!("{}      ON SIZE ERROR\n", ind));
-        for (index, statement) in statements.iter().enumerate() {
+        for (index, statement) in on_size_error.iter().enumerate() {
+            format_statement(output, statement, indent + 6, index);
+        }
+    }
+    if !not_on_size_error.is_empty() {
+        let ind = " ".repeat(indent);
+        output.push_str(&format!("{}      NOT ON SIZE ERROR\n", ind));
+        for (index, statement) in not_on_size_error.iter().enumerate() {
             format_statement(output, statement, indent + 6, index);
         }
     }

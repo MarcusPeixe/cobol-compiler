@@ -5,11 +5,11 @@ Volatile project state. Rules and decisions are in [AGENTS.md](AGENTS.md); updat
 | Phase | Status |
 | --- | --- |
 | 1. Lexer (with fixed-format reader and `COPY` preprocessor) | Done (unit tests, Area A/B warnings, 8 `insta` golden tests over the 7 examples and `lexer_test_failure.cob`) |
-| 2. Parser | Done (31 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
+| 2. Parser | Done (32 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
 | 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 20 golden tests via `insta` snapshots) |
-| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); static whole-program `CALL` linking; `compile` CLI; 83 codegen tests: asm goldens, error snapshot, and Mars end-to-end runs) |
+| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); static whole-program `CALL` linking; `compile` CLI; 85 codegen tests: asm goldens, error snapshot, and Mars end-to-end runs) |
 
-Test totals: 160 library unit tests, 8 lexer golden, 31 parser golden, 20 semantic golden, 83 codegen (`cargo test`).
+Test totals: 162 library unit tests, 8 lexer golden, 32 parser golden, 20 semantic golden, 85 codegen (`cargo test`).
 
 ## Deliverables
 
@@ -32,5 +32,5 @@ Test totals: 160 library unit tests, 8 lexer golden, 31 parser golden, 20 semant
 
 ## Open questions
 
-- `COPY ... REPLACING`, `REPLACE`, `ROUNDED`, and procedure-local scopes are not implemented.
+- `COPY ... REPLACING`, `REPLACE`, `ROUNDED` on `ADD`/`SUBTRACT`/`MULTIPLY`/`DIVIDE` (supported on `COMPUTE ... ROUNDED`), and procedure-local scopes are not implemented.
 - Decided architecture (see [AGENTS.md](AGENTS.md)): Phase 4 backend is MIPS assembly for MARS (`Mars` in the dev shell), and storage layout is DISPLAY-only, one byte per position.

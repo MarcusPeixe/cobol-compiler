@@ -430,8 +430,9 @@ impl Generator<'_> {
         if !wide && !self.is_wide_number(target) {
             return false;
         }
+        let result_scale = info.scale + usize::from(self.rounded);
         let Some(width) = numerator
-            .checked_add(info.scale)
+            .checked_add(result_scale)
             .and_then(|size| size.max(denominator).checked_add(1))
         else {
             self.unsupported(
@@ -463,7 +464,7 @@ impl Generator<'_> {
             value.numerator_size,
             &dividend,
             width,
-            info.scale,
+            result_scale,
         );
         self.rational_copy(
             &value.denominator,
@@ -485,7 +486,7 @@ impl Generator<'_> {
         self.emit(format!("beqz $v0, {success}"));
         self.rational_divide_error(allocation, &done);
         self.label(&success);
-        self.store_wide_result(target, width, info.scale, 0, allocation);
+        self.store_wide_result(target, width, result_scale, 0, allocation);
         self.label(&done);
         true
     }
@@ -813,7 +814,12 @@ impl Generator<'_> {
         {
             return false;
         }
-        let shift = info.scale + right_scale;
+        let result_scale = if remainder.is_some() {
+            info.scale
+        } else {
+            info.scale + usize::from(self.rounded)
+        };
+        let shift = result_scale + right_scale;
         let numerator_zeros = shift.saturating_sub(left_scale);
         let denominator_zeros = left_scale.saturating_sub(shift);
         let width = (left_size + numerator_zeros).max(right_size + denominator_zeros) + 1;
@@ -888,7 +894,7 @@ impl Generator<'_> {
                 allocation,
             );
         } else {
-            self.store_wide_result(target, width, info.scale, 0, allocation);
+            self.store_wide_result(target, width, result_scale, 0, allocation);
         }
         self.label(&done);
         true
@@ -927,6 +933,33 @@ impl Generator<'_> {
         if self.guard {
             self.emit("lw $t0, size_err");
             self.emit(format!("bnez $t0, {done}"));
+        }
+        if self.rounded && scale > info.scale && width > scale - info.scale {
+            let round_pos = source_offset + width - (scale - info.scale);
+            let carry_done = self.new_label("wide_round_done");
+            let carry_loop = self.new_label("wide_round_carry");
+            self.emit(format!("lbu $t0, {round_pos}($sp)"));
+            self.emit("sltiu $t1, $t0, 0x70");
+            self.emit(format!("bnez $t1, {carry_done}_chk"));
+            self.emit("addiu $t0, $t0, -0x40");
+            self.label(&format!("{carry_done}_chk"));
+            self.emit("li $t1, 53");
+            self.emit(format!("blt $t0, $t1, {carry_done}"));
+            self.emit(format!("addiu $t0, $sp, {}", round_pos - 1));
+            self.emit(format!("addiu $t1, $sp, {source_offset}"));
+            self.label(&carry_loop);
+            self.emit(format!("bltu $t0, $t1, {carry_done}"));
+            self.emit("lbu $t2, 0($t0)");
+            self.emit("addiu $t2, $t2, 1");
+            self.emit("li $t3, 57");
+            self.emit(format!("ble $t2, $t3, {carry_done}_store"));
+            self.emit("li $t2, 48");
+            self.emit("sb $t2, 0($t0)");
+            self.emit("addiu $t0, $t0, -1");
+            self.emit(format!("j {carry_loop}"));
+            self.label(&format!("{carry_done}_store"));
+            self.emit("sb $t2, 0($t0)");
+            self.label(&carry_done);
         }
         if self.size_check {
             let check = self.new_label("wide_sum_check");

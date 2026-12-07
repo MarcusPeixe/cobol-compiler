@@ -26,10 +26,34 @@ pub(super) fn nested_statements(statement: &Statement) -> Vec<&[Statement]> {
             .iter()
             .map(|when| when.statements.as_slice())
             .collect(),
-        Statement::Add(node) => vec![node.on_size_error.as_slice()],
-        Statement::Subtract(node) => vec![node.on_size_error.as_slice()],
-        Statement::Multiply(node) => vec![node.on_size_error.as_slice()],
-        Statement::Divide(node) => vec![node.on_size_error.as_slice()],
+        Statement::Add(node) => vec![
+            node.on_size_error.as_slice(),
+            node.not_on_size_error.as_slice(),
+        ],
+        Statement::Subtract(node) => {
+            vec![
+                node.on_size_error.as_slice(),
+                node.not_on_size_error.as_slice(),
+            ]
+        }
+        Statement::Multiply(node) => {
+            vec![
+                node.on_size_error.as_slice(),
+                node.not_on_size_error.as_slice(),
+            ]
+        }
+        Statement::Divide(node) => {
+            vec![
+                node.on_size_error.as_slice(),
+                node.not_on_size_error.as_slice(),
+            ]
+        }
+        Statement::Compute(node) => {
+            vec![
+                node.on_size_error.as_slice(),
+                node.not_on_size_error.as_slice(),
+            ]
+        }
         Statement::Search(node) => {
             let mut lists: Vec<&[Statement]> = node
                 .whens
@@ -125,6 +149,13 @@ impl Generator<'_> {
                     self.emit(format!("j {}return", self.prefix));
                 }
             }
+            Statement::ExitParagraph(span) => match &self.current_unit_end {
+                Some(label) => {
+                    let target = label.clone();
+                    self.emit(format!("j {target}"));
+                }
+                None => self.unsupported(*span, "EXIT PARAGRAPH outside a paragraph"),
+            },
             Statement::Continue(_) | Statement::Exit(_) => {}
             Statement::ExitPerform { cycle, span } => match self.loop_stack.last() {
                 Some((top, end)) => {
@@ -135,7 +166,11 @@ impl Generator<'_> {
             },
             Statement::Accept(node) => self.accept(node),
             Statement::Compute(node) => {
-                self.arithmetic(&[], |this| this.assign(&node.target, &node.expression));
+                self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
+                    this.rounded = node.rounded;
+                    this.assign(&node.target, &node.expression);
+                    this.rounded = false;
+                });
             }
             Statement::Add(node) => self.add(node),
             Statement::Subtract(node) => self.subtract(node),
@@ -259,8 +294,102 @@ impl Generator<'_> {
     }
 
     fn gen_move(&mut self, node: &MoveStatement) {
+        if node.corresponding {
+            for target in &node.targets {
+                self.move_corresponding(&node.source, target, node.span);
+            }
+            return;
+        }
         for target in &node.targets {
             self.move_one(&node.source, target, node.span);
+        }
+    }
+
+    fn move_corresponding(&mut self, source: &Expression, target: &Expression, span: Span) {
+        let Some((src_name, src_indices)) = name_and_indices(source) else {
+            self.unsupported(span, "MOVE CORRESPONDING source");
+            return;
+        };
+        let Some((dst_name, dst_indices)) = name_and_indices(target) else {
+            self.unsupported(span, "MOVE CORRESPONDING target");
+            return;
+        };
+        let (Some(Place::Item(src_res)), Some(Place::Item(dst_res))) =
+            (self.place(src_name), self.place(dst_name))
+        else {
+            self.unsupported(span, "MOVE CORRESPONDING operand");
+            return;
+        };
+        let src_item = src_res.item();
+        let dst_item = dst_res.item();
+        let src_quals: Vec<String> = src_res.path.iter().rev().map(|i| i.name.clone()).collect();
+        let dst_quals: Vec<String> = dst_res.path.iter().rev().map(|i| i.name.clone()).collect();
+        self.move_corr_items(
+            src_item,
+            src_indices,
+            &src_quals,
+            dst_item,
+            dst_indices,
+            &dst_quals,
+            span,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn move_corr_items(
+        &mut self,
+        src_group: &crate::semantic::ItemLayout,
+        src_indices: &[Expression],
+        src_quals: &[String],
+        dst_group: &crate::semantic::ItemLayout,
+        dst_indices: &[Expression],
+        dst_quals: &[String],
+        span: Span,
+    ) {
+        for src_child in &src_group.children {
+            if src_child.name.eq_ignore_ascii_case("FILLER") || src_child.occurs.is_some() {
+                continue;
+            }
+            let Some(dst_child) = dst_group.children.iter().find(|c| {
+                !c.name.eq_ignore_ascii_case("FILLER")
+                    && c.occurs.is_none()
+                    && c.name.eq_ignore_ascii_case(&src_child.name)
+            }) else {
+                continue;
+            };
+            let mut next_src_quals = vec![src_child.name.clone()];
+            next_src_quals.extend_from_slice(src_quals);
+            let mut next_dst_quals = vec![dst_child.name.clone()];
+            next_dst_quals.extend_from_slice(dst_quals);
+            if src_child.is_group() && dst_child.is_group() {
+                self.move_corr_items(
+                    src_child,
+                    src_indices,
+                    &next_src_quals,
+                    dst_child,
+                    dst_indices,
+                    &next_dst_quals,
+                    span,
+                );
+            } else if !src_child.is_group() && !dst_child.is_group() {
+                let make_ref = |quals: &[String], indices: &[Expression]| {
+                    let full_name = quals.join(" OF ");
+                    if indices.is_empty() {
+                        Expression::Identifier(full_name, span)
+                    } else {
+                        Expression::Subscript {
+                            name: full_name,
+                            indices: indices.to_vec(),
+                            span,
+                        }
+                    }
+                };
+                self.move_one(
+                    &make_ref(&next_src_quals, src_indices),
+                    &make_ref(&next_dst_quals, dst_indices),
+                    span,
+                );
+            }
         }
     }
 
@@ -343,7 +472,7 @@ impl Generator<'_> {
         {
             return;
         }
-        self.div_scale = self.target_scale(target).max(4);
+        self.div_scale = (self.target_scale(target) + u32::from(self.rounded)).max(4);
         let scale = self.gen_num(expression);
         self.store_num(target, scale);
     }
@@ -483,25 +612,52 @@ impl Generator<'_> {
     }
 
     /// Runs `body` as an arithmetic statement: stores are skipped after a
-    /// division by zero, and `handler` runs when a size error occurred.
-    fn arithmetic(&mut self, handler: &[Statement], body: impl FnOnce(&mut Self)) {
+    /// division by zero, `on_error` runs when a size error occurred, and
+    /// `not_on_error` runs otherwise.
+    fn arithmetic(
+        &mut self,
+        on_error: &[Statement],
+        not_on_error: &[Statement],
+        body: impl FnOnce(&mut Self),
+    ) {
         self.guard = true;
-        self.size_check = !handler.is_empty();
+        self.size_check = !on_error.is_empty() || !not_on_error.is_empty();
         self.emit("sw $zero, size_err");
         body(self);
         self.guard = false;
         self.size_check = false;
-        if !handler.is_empty() {
-            let done = self.new_label("size_ok");
-            self.emit("lw $t0, size_err");
-            self.emit(format!("beqz $t0, {done}"));
-            self.statements(handler);
-            self.label(&done);
+        match (on_error.is_empty(), not_on_error.is_empty()) {
+            (true, true) => {}
+            (false, true) => {
+                let done = self.new_label("size_ok");
+                self.emit("lw $t0, size_err");
+                self.emit(format!("beqz $t0, {done}"));
+                self.statements(on_error);
+                self.label(&done);
+            }
+            (true, false) => {
+                let done = self.new_label("size_end");
+                self.emit("lw $t0, size_err");
+                self.emit(format!("bnez $t0, {done}"));
+                self.statements(not_on_error);
+                self.label(&done);
+            }
+            (false, false) => {
+                let not_err = self.new_label("size_ok");
+                let done = self.new_label("size_end");
+                self.emit("lw $t0, size_err");
+                self.emit(format!("beqz $t0, {not_err}"));
+                self.statements(on_error);
+                self.emit(format!("j {done}"));
+                self.label(&not_err);
+                self.statements(not_on_error);
+                self.label(&done);
+            }
         }
     }
 
     fn add(&mut self, node: &AddStatement) {
-        self.arithmetic(&node.on_size_error, |this| {
+        self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
             let total = sum(&node.operands);
             if node.giving {
                 for target in &node.targets {
@@ -525,7 +681,7 @@ impl Generator<'_> {
     }
 
     fn subtract(&mut self, node: &SubtractStatement) {
-        self.arithmetic(&node.on_size_error, |this| {
+        self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
             let total = sum(&node.operands);
             if node.giving.is_empty() {
                 for target in &node.from {
@@ -542,7 +698,7 @@ impl Generator<'_> {
     }
 
     fn multiply(&mut self, node: &MultiplyStatement) {
-        self.arithmetic(&node.on_size_error, |this| {
+        self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
             if node.giving.is_empty() {
                 for target in &node.by {
                     let value = binary(
@@ -581,7 +737,7 @@ impl Generator<'_> {
                     .iter()
                     .any(|target| self.is_wide_number(target))
             {
-                self.arithmetic(&node.on_size_error, |this| {
+                self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
                     let Some((divisor, allocation)) = this.save_wide_operand(&node.divisor) else {
                         this.unsupported(node.span, "wide DIVIDE INTO divisor");
                         return;
@@ -598,7 +754,7 @@ impl Generator<'_> {
                 });
                 return;
             }
-            self.arithmetic(&node.on_size_error, |this| {
+            self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
                 let divisor = this.new_word("divide_divisor");
                 let divisor_scale = this.gen_num(&node.divisor);
                 this.emit(format!("sw $v0, {divisor}"));
@@ -627,7 +783,7 @@ impl Generator<'_> {
             });
             return;
         }
-        self.arithmetic(&node.on_size_error, |this| {
+        self.arithmetic(&node.on_size_error, &node.not_on_size_error, |this| {
             let quotient = binary(
                 node.dividend.clone(),
                 BinaryOperator::Divide,

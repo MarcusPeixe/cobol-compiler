@@ -1025,6 +1025,38 @@ fn run_accept_datetime() {
     assert!(hh <= 23 && mi <= 59 && ss <= 59 && cc <= 99, "tm={tm}");
 }
 
+#[test]
+fn test_wave4() {
+    test_codegen_golden("codegen_test_wave4.cob");
+}
+
+#[test]
+fn run_wave4() {
+    let Some(output) = run_in_mars("codegen_test_wave4.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        concat!(
+            "X9=DESCRICAO\n",
+            "MM=12\n",
+            "REV=09\n",
+            "ORD=066 MOD=002\n",
+            "IOD=00145732|00000001\n",
+            "R1=001.24\n",
+            "R2=001.23\n",
+            "WR=000000004.03\n",
+            "WD=000000000.62\n",
+            "CORR=Z12YES\n",
+            "OVF=YES\n",
+            "NOOVF=OK|15\n",
+            "E1=MINOR\n",
+            "E2=NOTNUM\n",
+            "PARA=START\n",
+        )
+    );
+}
+
 fn compile_linked(file_name: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let examples_dir = root.join("cobol-examples");

@@ -146,6 +146,7 @@ fn reports_incompatible_move_types() {
         vec![data_item("TEXT-VALUE", "A(10)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("TEXT-VALUE".to_string(), span()),
             targets: vec![Expression::Identifier("COUNT".to_string(), span())],
         })],
@@ -162,6 +163,7 @@ fn accepts_numeric_move_to_alphanumeric() {
         vec![data_item("COUNT", "9(5)"), data_item("TEXT-VALUE", "X(10)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("COUNT".to_string(), span()),
             targets: vec![Expression::Identifier("TEXT-VALUE".to_string(), span())],
         })],
@@ -186,6 +188,7 @@ fn requires_numeric_arithmetic_operands() {
         vec![data_item("TEXT-VALUE", "A(10)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::BinaryOp {
                 left: Box::new(Expression::Identifier("TEXT-VALUE".to_string(), span())),
                 op: BinaryOperator::Add,
@@ -210,6 +213,7 @@ fn accepts_numeric_arithmetic_operands() {
         vec![data_item("LEFT-VALUE", "9(5)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::BinaryOp {
                 left: Box::new(Expression::Identifier("LEFT-VALUE".to_string(), span())),
                 op: BinaryOperator::Add,
@@ -479,6 +483,7 @@ fn reports_undefined_move_source_and_target() {
         Vec::new(),
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("MISSING-SOURCE".to_string(), span()),
             targets: vec![Expression::Identifier("MISSING-TARGET".to_string(), span())],
         })],
@@ -650,11 +655,13 @@ fn validates_linkage_using_and_implicit_return_code() {
             statements: vec![
                 Statement::Move(MoveStatement {
                     span: span(),
+                    corresponding: false,
                     source: Expression::NumericLiteral("5".to_string(), span()),
                     targets: vec![Expression::Identifier("RETURN-CODE".to_string(), span())],
                 }),
                 Statement::Move(MoveStatement {
                     span: span(),
+                    corresponding: false,
                     source: Expression::Identifier("RETURN-CODE".to_string(), span()),
                     targets: vec![Expression::Identifier("WS-OUT".to_string(), span())],
                 }),
@@ -693,5 +700,63 @@ fn validates_linkage_using_and_implicit_return_code() {
             .lookup_all("RETURN-CODE", crate::semantic::Scope::Global)
             .is_empty(),
         "RETURN-CODE must remain implicit and not enter the symbol table"
+    );
+}
+
+#[test]
+fn allows_numeric_refmod_and_wave4_intrinsics() {
+    use crate::parser::{ComputeStatement, MoveStatement};
+
+    let program = program(
+        vec![
+            data_item("WS-DATE", "9(8)"),
+            data_item("WS-MM", "X(2)"),
+            data_item("WS-CH", "X(1)"),
+            data_item("WS-N", "9(6)"),
+        ],
+        vec![
+            Statement::Move(MoveStatement {
+                span: span(),
+                corresponding: false,
+                source: Expression::RefMod {
+                    name: "WS-DATE".to_string(),
+                    base: Box::new(Expression::Identifier("WS-DATE".to_string(), span())),
+                    start: Box::new(Expression::NumericLiteral("5".to_string(), span())),
+                    length: Some(Box::new(Expression::NumericLiteral(
+                        "2".to_string(),
+                        span(),
+                    ))),
+                    span: span(),
+                },
+                targets: vec![Expression::Identifier("WS-MM".to_string(), span())],
+            }),
+            Statement::Compute(ComputeStatement {
+                span: span(),
+                target: Expression::Identifier("WS-N".to_string(), span()),
+                rounded: true,
+                expression: Expression::BinaryOp {
+                    left: Box::new(Expression::FunctionCall {
+                        name: "ORD".to_string(),
+                        arguments: vec![Expression::Identifier("WS-CH".to_string(), span())],
+                        span: span(),
+                    }),
+                    op: BinaryOperator::Add,
+                    right: Box::new(Expression::FunctionCall {
+                        name: "INTEGER-OF-DATE".to_string(),
+                        arguments: vec![Expression::Identifier("WS-DATE".to_string(), span())],
+                        span: span(),
+                    }),
+                    span: span(),
+                },
+                on_size_error: Vec::new(),
+                not_on_size_error: vec![Statement::ExitParagraph(span())],
+            }),
+        ],
+    );
+
+    let (_, diagnostics) = analyze(&program);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
     );
 }

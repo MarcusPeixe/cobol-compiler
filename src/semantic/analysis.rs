@@ -536,6 +536,8 @@ impl<'a> SemanticAnalyzer<'a> {
             Statement::Compute(compute_statement) => {
                 self.check_numeric_expression(&compute_statement.target);
                 self.check_numeric_expression(&compute_statement.expression);
+                self.validate_block(&compute_statement.on_size_error);
+                self.validate_block(&compute_statement.not_on_size_error);
             }
             Statement::Display(display_statement) => {
                 for item in &display_statement.items {
@@ -620,9 +622,8 @@ impl<'a> SemanticAnalyzer<'a> {
                 {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Subtract(statement) => {
                 for expression in statement
@@ -633,18 +634,16 @@ impl<'a> SemanticAnalyzer<'a> {
                 {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Multiply(statement) => {
                 self.check_numeric_expression(&statement.factor);
                 for expression in statement.by.iter().chain(&statement.giving) {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Divide(statement) => {
                 self.check_numeric_expression(&statement.dividend);
@@ -658,14 +657,14 @@ impl<'a> SemanticAnalyzer<'a> {
                 if let Some(remainder) = &statement.remainder {
                     self.check_numeric_expression(remainder);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::GoTo(go_to) => self.check_paragraph(&go_to.target, go_to.span),
             Statement::StopRun(_)
             | Statement::Goback(_)
             | Statement::ExitProgram(_)
+            | Statement::ExitParagraph(_)
             | Statement::Continue(_)
             | Statement::Exit(_)
             | Statement::ExitPerform { .. }
@@ -967,7 +966,7 @@ impl<'a> SemanticAnalyzer<'a> {
                 length,
                 span,
             } => {
-                self.check_operand_type(base, "text");
+                self.expression_type(base);
                 self.check_numeric_expression(start);
                 if let Some(length) = length {
                     self.check_numeric_expression(length);
@@ -994,9 +993,13 @@ impl<'a> SemanticAnalyzer<'a> {
                     .iter()
                     .map(|argument| self.expression_type(argument))
                     .collect::<Vec<_>>();
-                if name.eq_ignore_ascii_case("LENGTH") {
+                if name.eq_ignore_ascii_case("LENGTH")
+                    || name.eq_ignore_ascii_case("ORD")
+                    || name.eq_ignore_ascii_case("MOD")
+                    || name.eq_ignore_ascii_case("INTEGER-OF-DATE")
+                {
                     Some(DataType::Numeric)
-                } else if name == "UPPER-CASE" {
+                } else if name.eq_ignore_ascii_case("UPPER-CASE") {
                     argument_types
                         .first()
                         .copied()

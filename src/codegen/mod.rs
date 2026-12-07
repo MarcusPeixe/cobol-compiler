@@ -117,6 +117,8 @@ pub fn generate_with_subprograms(
         main_gen.needs_return_code || sub_gens.iter().any(|sub_gen| sub_gen.needs_return_code);
     let needs_datetime =
         main_gen.needs_datetime || sub_gens.iter().any(|sub_gen| sub_gen.needs_datetime);
+    let needs_int_of_date =
+        main_gen.needs_int_of_date || sub_gens.iter().any(|sub_gen| sub_gen.needs_int_of_date);
     let needs_indexed =
         main_gen.needs_indexed || sub_gens.iter().any(|sub_gen| sub_gen.needs_indexed);
     let needs_relative =
@@ -173,6 +175,9 @@ pub fn generate_with_subprograms(
     }
     if needs_datetime {
         out.push_str(runtime::DATETIME_RUNTIME);
+    }
+    if needs_int_of_date {
+        out.push_str(runtime::INT_OF_DATE_RUNTIME);
     }
     out.push_str(runtime::RUNTIME);
 
@@ -267,6 +272,7 @@ pub(crate) struct Generator<'a> {
     needs_wide_arithmetic: bool,
     needs_return_code: bool,
     needs_datetime: bool,
+    needs_int_of_date: bool,
     edit_digits_size: usize,
     paragraphs: HashMap<String, usize>,
     pub(crate) unit_labels: Vec<String>,
@@ -274,11 +280,13 @@ pub(crate) struct Generator<'a> {
     sections: HashMap<String, (usize, usize)>,
     perform_ends: HashSet<usize>,
     loop_stack: Vec<(String, String)>,
+    current_unit_end: Option<String>,
     labels: usize,
     diagnostics: Vec<Diagnostic>,
     /// Statement-level flags for arithmetic stores.
     guard: bool,
     size_check: bool,
+    rounded: bool,
     /// Minimum scale of a division result.
     div_scale: u32,
 }
@@ -397,16 +405,19 @@ impl<'a> Generator<'a> {
             needs_wide_arithmetic: false,
             needs_return_code: false,
             needs_datetime: false,
+            needs_int_of_date: false,
             edit_digits_size: 32,
             paragraphs,
             unit_labels,
             sections,
             perform_ends: HashSet::new(),
             loop_stack: Vec::new(),
+            current_unit_end: None,
             labels: 0,
             diagnostics: Vec::new(),
             guard: false,
             size_check: false,
+            rounded: false,
             div_scale: 4,
         }
     }
@@ -499,7 +510,13 @@ impl<'a> Generator<'a> {
     fn emit_unit(&mut self, number: usize, statements: &[Statement]) {
         let label = self.unit_labels[number].clone();
         self.label(&label);
+        let unit_end = has_exit_paragraph(statements).then(|| self.new_label("para_end"));
+        self.current_unit_end = unit_end.clone();
         self.statements(statements);
+        self.current_unit_end = None;
+        if let Some(end) = unit_end {
+            self.label(&end);
+        }
         if self.perform_ends.contains(&number) {
             let skip = self.new_label("pend");
             self.emit("lw $t0, perf_sp");
@@ -744,6 +761,15 @@ fn collect_indexes(
         collect_indexes(child, path, out, table_indexes);
     }
     path.pop();
+}
+
+fn has_exit_paragraph(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::ExitParagraph(_) => true,
+        other => stmt::nested_statements(other)
+            .into_iter()
+            .any(has_exit_paragraph),
+    })
 }
 
 /// Records every paragraph that some `PERFORM` can finish at.

@@ -13,6 +13,15 @@ impl Generator<'_> {
                 Some(text.len())
             }
             Expression::FigurativeConstant(..) => Some(1),
+            Expression::FunctionCall {
+                name, arguments, ..
+            } if arguments.len() == 1
+                && (name.eq_ignore_ascii_case("REVERSE")
+                    || name.eq_ignore_ascii_case("UPPER-CASE")
+                    || name.eq_ignore_ascii_case("LOWER-CASE")) =>
+            {
+                self.inspect_capacity(&arguments[0])
+            }
             _ => {
                 let (name, _) = name_and_indices(expression)?;
                 match self.place(name)? {
@@ -131,10 +140,17 @@ impl Generator<'_> {
     }
 
     pub(super) fn inspect(&mut self, node: &InspectStatement) {
-        if !matches!(
-            node.target,
-            Expression::Identifier(..) | Expression::Subscript { .. } | Expression::RefMod { .. }
-        ) {
+        let is_func_tally_only = matches!(node.target, Expression::FunctionCall { .. })
+            && node.replacing.is_empty()
+            && node.converting.is_none();
+        if !is_func_tally_only
+            && !matches!(
+                node.target,
+                Expression::Identifier(..)
+                    | Expression::Subscript { .. }
+                    | Expression::RefMod { .. }
+            )
+        {
             self.unsupported(node.span, "INSPECT target");
             return;
         }

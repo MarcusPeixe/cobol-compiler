@@ -81,7 +81,11 @@ impl<'a> Generator<'a> {
             Expression::StringLiteral(..) | Expression::RefMod { .. } => Kind::Text,
             Expression::FigurativeConstant(..) => Kind::Neutral,
             Expression::FunctionCall { name, .. } => {
-                if is_function(name, "LENGTH") {
+                if is_function(name, "LENGTH")
+                    || is_function(name, "ORD")
+                    || is_function(name, "MOD")
+                    || is_function(name, "INTEGER-OF-DATE")
+                {
                     Kind::Num
                 } else {
                     Kind::Text
@@ -174,7 +178,21 @@ impl<'a> Generator<'a> {
             self.emit(format!("li $t0, {}", pow10(to - from)));
             self.emit("mul $v0, $v0, $t0");
         } else if to < from {
-            self.emit(format!("li $t0, {}", pow10(from - to)));
+            let divisor = pow10(from - to);
+            if self.rounded && divisor >= 2 {
+                let half = divisor / 2;
+                let neg = self.new_label("rnd_neg");
+                let done = self.new_label("rnd_done");
+                self.emit(format!("bltz $v0, {neg}"));
+                self.emit(format!("li $t0, {half}"));
+                self.emit("addu $v0, $v0, $t0");
+                self.emit(format!("j {done}"));
+                self.label(&neg);
+                self.emit(format!("li $t0, {half}"));
+                self.emit("subu $v0, $v0, $t0");
+                self.label(&done);
+            }
+            self.emit(format!("li $t0, {divisor}"));
             self.emit("div $v0, $t0");
             self.emit("mflo $v0");
         }
@@ -257,6 +275,63 @@ impl<'a> Generator<'a> {
                     return 0;
                 }
                 self.unsupported(*span, "FUNCTION LENGTH of this argument");
+                0
+            }
+            Expression::FunctionCall {
+                name,
+                arguments,
+                span,
+            } if is_function(name, "ORD") && arguments.len() == 1 => {
+                if self.gen_text(&arguments[0]) {
+                    self.emit("lbu $v0, 0($a0)");
+                    self.emit("addiu $v0, $v0, 1");
+                } else {
+                    self.unsupported(*span, "FUNCTION ORD of this argument");
+                }
+                0
+            }
+            Expression::FunctionCall {
+                name,
+                arguments,
+                span,
+            } if is_function(name, "MOD") && arguments.len() == 2 => {
+                let left_scale = self.gen_num(&arguments[0]);
+                self.rescale(left_scale, 0);
+                self.push_v0();
+                let right_scale = self.gen_num(&arguments[1]);
+                self.rescale(right_scale, 0);
+                self.pop("$t0");
+                let ok = self.new_label("mod_ok");
+                let done = self.new_label("mod_done");
+                self.emit(format!("bnez $v0, {ok}"));
+                self.emit("li $t1, 1");
+                self.emit("sw $t1, size_err");
+                self.emit("li $v0, 0");
+                self.emit(format!("j {done}"));
+                self.label(&ok);
+                self.emit("div $t0, $v0");
+                self.emit("mfhi $t1");
+                self.emit(format!("beqz $t1, {done}_set"));
+                self.emit("xor $t2, $t1, $v0");
+                self.emit(format!("bgez $t2, {done}_set"));
+                self.emit("addu $t1, $t1, $v0");
+                self.label(&format!("{done}_set"));
+                self.emit("move $v0, $t1");
+                self.label(&done);
+                let _ = span;
+                0
+            }
+            Expression::FunctionCall {
+                name,
+                arguments,
+                span,
+            } if is_function(name, "INTEGER-OF-DATE") && arguments.len() == 1 => {
+                self.needs_int_of_date = true;
+                let scale = self.gen_num(&arguments[0]);
+                self.rescale(scale, 0);
+                self.emit("move $a0, $v0");
+                self.emit("jal rt_int_of_date");
+                let _ = span;
                 0
             }
             other => {
@@ -423,6 +498,28 @@ impl<'a> Generator<'a> {
     }
 
     fn gen_text_function(&mut self, name: &str, arguments: &[Expression], span: Span) -> bool {
+        if is_function(name, "REVERSE") && arguments.len() == 1 {
+            if !self.gen_text(&arguments[0]) {
+                return false;
+            }
+            let top = self.new_label("rev_l");
+            let done = self.new_label("rev_d");
+            self.emit("move $t0, $a0");
+            self.emit("la $t1, fn_buf");
+            self.emit("move $t2, $a1");
+            self.emit("addu $t0, $t0, $a1");
+            self.label(&top);
+            self.emit(format!("beqz $t2, {done}"));
+            self.emit("addiu $t0, $t0, -1");
+            self.emit("lbu $t3, 0($t0)");
+            self.emit("sb $t3, 0($t1)");
+            self.emit("addiu $t1, $t1, 1");
+            self.emit("addiu $t2, $t2, -1");
+            self.emit(format!("j {top}"));
+            self.label(&done);
+            self.emit("la $a0, fn_buf");
+            return true;
+        }
         let upper = is_function(name, "UPPER-CASE");
         if !(upper || is_function(name, "LOWER-CASE")) || arguments.len() != 1 {
             self.unsupported(span, &format!("FUNCTION {name}"));

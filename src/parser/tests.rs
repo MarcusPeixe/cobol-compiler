@@ -840,3 +840,78 @@ fn parses_linkage_using_goback_exit_program_and_accept_from() {
     assert!(matches!(&proc.statements[3], Statement::ExitProgram(_)));
     assert!(matches!(&proc.statements[4], Statement::Goback(_)));
 }
+
+#[test]
+fn parses_wave4_statements_and_evaluate_shorthands() {
+    let tokens = vec![
+        kw(Keyword::Identification),
+        kw(Keyword::Division),
+        tok(TokenKind::Period),
+        id("PROGRAM-ID"),
+        tok(TokenKind::Period),
+        id("W4"),
+        tok(TokenKind::Period),
+        kw(Keyword::Procedure),
+        kw(Keyword::Division),
+        tok(TokenKind::Period),
+        kw(Keyword::Move),
+        id("CORR"),
+        id("G1"),
+        id("TO"),
+        id("G2"),
+        tok(TokenKind::Period),
+        id("COMPUTE"),
+        id("WS-A"),
+        id("ROUNDED"),
+        tok(TokenKind::Eq),
+        id("WS-B"),
+        id("NOT"),
+        id("ON"),
+        id("SIZE"),
+        id("ERROR"),
+        kw(Keyword::Display),
+        tok(TokenKind::StringLiteral("OK".to_string())),
+        id("END-COMPUTE"),
+        tok(TokenKind::Period),
+        id("EVALUATE"),
+        id("WS-A"),
+        id("WHEN"),
+        id("LESS"),
+        tok(TokenKind::NumericLiteral("18".to_string())),
+        kw(Keyword::Move),
+        tok(TokenKind::NumericLiteral("1".to_string())),
+        id("TO"),
+        id("WS-B"),
+        id("WHEN"),
+        id("IS"),
+        id("NOT"),
+        id("NUMERIC"),
+        id("EXIT"),
+        id("PARAGRAPH"),
+        id("END-EVALUATE"),
+        tok(TokenKind::Period),
+    ];
+
+    let (program, diagnostics) = parse(tokens);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+    let stmts = program.procedure_division.unwrap().statements;
+    assert_eq!(stmts.len(), 3);
+    assert!(matches!(&stmts[0], Statement::Move(m) if m.corresponding));
+    assert!(matches!(
+        &stmts[1],
+        Statement::Compute(c) if c.rounded && c.on_size_error.is_empty() && c.not_on_size_error.len() == 1
+    ));
+    assert!(matches!(
+        &stmts[2],
+        Statement::Evaluate(e) if matches!(
+            &e.whens[0].choices[0],
+            EvaluateChoice::Condition(Condition::Relation { op: BinaryOperator::LessThan, .. })
+        ) && matches!(
+            &e.whens[1].choices[0],
+            EvaluateChoice::Condition(Condition::Class { class: ClassKind::Numeric, negated: true, .. })
+        ) && matches!(&e.whens[1].statements[0], Statement::ExitParagraph(_))
+    ));
+}
