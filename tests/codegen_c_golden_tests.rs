@@ -403,6 +403,67 @@ fn test_move_overlap() {
 }
 
 #[test]
+fn test_procedure_sections() {
+    let source = generated_c("codegen_test_procedure_sections.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"WORK ONE\nWORK TWO\nWORK ONE\nWORK TWO\nLAST\nLAST\nLAST\nCOUNT 3\nDONE\n"
+    );
+}
+
+#[test]
+fn test_direct_procedure() {
+    let source = generated_c("codegen_test_direct_procedure.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"OK-12!\nEQ-OK\nCMP-OK\nIN-SEC\nSEC-EXIT\nIN-SEC\nSEC-EXIT\n"
+    );
+}
+
+#[test]
+fn test_wave1_control_flow() {
+    let source = generated_c("codegen_c_test_wave1.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"T1=+0006\n\
+          T2=+0032\n\
+          T3=+0005\n\
+          T4=+0004\n\
+          T5=+0006\n\
+          T6=+0021\n\
+          T7=+0006\n\
+          T8=+0006\n\
+          THRU=+01\n\
+          THRU=+02\n\
+          THRU-B=+03\n\
+          THRU=+03\n\
+          THRU-B=+04\n\
+          THRU=+04\n\
+          THRU-B=+05\n\
+          THRU=+10\n\
+          THRU-B=+11\n\
+          EARLY-1\n\
+          EV1=ADULT\n\
+          EV2=NOT-MINOR\n\
+          EV3=MATCH\n\
+          EV4=GE25\n\
+          BYE\n"
+    );
+}
+
+#[test]
 fn test_unimplemented_variants_are_diagnosed() {
     for (fixture, message) in [
         (

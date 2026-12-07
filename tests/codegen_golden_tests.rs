@@ -1194,10 +1194,23 @@ fn run_asm_in_mars(
         file_name
     ));
     std::fs::write(&path, assembly).expect("cannot write assembly");
+    let mut java_tool_options = std::env::var("JAVA_TOOL_OPTIONS").unwrap_or_default();
+    for flag in ["-Djava.awt.headless=true", "-Dapple.awt.UIElement=true"] {
+        if !java_tool_options
+            .split_whitespace()
+            .any(|existing| existing == flag)
+        {
+            if !java_tool_options.is_empty() {
+                java_tool_options.push(' ');
+            }
+            java_tool_options.push_str(flag);
+        }
+    }
     let mut command = Command::new("Mars");
     command
         .arg("nc")
         .arg(&path)
+        .env("JAVA_TOOL_OPTIONS", java_tool_options)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

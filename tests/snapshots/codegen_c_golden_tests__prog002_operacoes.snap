@@ -21,9 +21,32 @@ static void cob_initialize(void) {
     (void)cob_store(cob_field(cob_ws + (26), 10, 10, 0, 1, 0, ""), cob_num_parse("19", 2), 0);
 }
 
-static void cob_paragraph_0(void);
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
 
-static void cob_paragraph_0(void) {
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 1) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
     cob_display("===== start =======", 19);
     cob_display("\n", 1);
     {
@@ -219,11 +242,12 @@ static void cob_paragraph_0(void) {
         }
     }
     exit(EXIT_SUCCESS);
+    return -1;
 }
 
 int main(void) {
     cob_initialize();
-    cob_paragraph_0();
+    cob_run(0, -1);
     return EXIT_SUCCESS;
 }
 

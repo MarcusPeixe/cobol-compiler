@@ -1,14 +1,16 @@
 //! Translation of analyzed COBOL programs into standalone C11.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::diagnostics::Diagnostic;
 use crate::parser::{
     AddStatement, BinaryOperator, Condition, DataItem, DisplayItem, DivideStatement,
-    EvaluateChoice, EvaluateStatement, Expression, FileControl, InspectMode, InspectRegion,
-    InspectStatement, IoHandlers, Literal, MultiplyStatement, OpenStatement, PerformStatement,
-    ReadStatement, SearchStatement, SetKind, SetStatement, StartStatement, Statement,
-    SubtractStatement, UnaryOperator, WriteStatement,
+    EvaluateChoice, EvaluateStatement, Expression, FileControl, GoToStatement, InspectMode,
+    InspectRegion, InspectStatement, IoHandlers, Literal, MultiplyStatement, OpenStatement,
+    PerformAfter, PerformControl, PerformStatement, PerformVarying, ReadStatement, SearchStatement,
+    SetKind, SetStatement, StartStatement, Statement, SubtractStatement, UnaryOperator,
+    WriteStatement,
 };
 use crate::semantic::{AnalyzedProgram, DataType, ItemLayout, PictureInfo, Scope, SymbolKind};
 use crate::source::Span;
@@ -33,10 +35,16 @@ pub fn generate(program: &AnalyzedProgram) -> Result<String, Vec<Diagnostic>> {
         items: Vec::new(),
         indexes: Vec::new(),
         files: Vec::new(),
+        units: Vec::new(),
+        paragraphs: HashMap::new(),
+        sections: HashMap::new(),
+        in_unit: false,
+        loop_stack: Vec::new(),
         next_temporary: 0,
     };
     generator.collect_storage();
     generator.collect_files();
+    generator.collect_procedures();
     generator.emit_program();
     if generator.diagnostics.is_empty() {
         Ok(generator.output)
@@ -52,7 +60,19 @@ struct Generator<'a> {
     items: Vec<Item>,
     indexes: Vec<Index>,
     files: Vec<File>,
+    units: Vec<Vec<Statement>>,
+    paragraphs: HashMap<String, usize>,
+    sections: HashMap<String, (usize, usize)>,
+    in_unit: bool,
+    loop_stack: Vec<LoopLabels>,
     next_temporary: usize,
+}
+
+struct LoopLabels {
+    cycle_label: String,
+    end_label: String,
+    used_cycle: bool,
+    used_end: bool,
 }
 
 #[derive(Clone)]
@@ -90,6 +110,12 @@ struct File {
 enum Binding {
     Item(usize),
     Index(usize),
+}
+
+enum EvaluateSubject {
+    Numeric(String),
+    Text(String),
+    Bool(bool),
 }
 
 impl Generator<'_> {
@@ -298,6 +324,55 @@ impl Generator<'_> {
         }
     }
 
+    fn collect_procedures(&mut self) {
+        let Some(division) = self.program.program.procedure_division.clone() else {
+            return;
+        };
+        if !division.using.is_empty() {
+            self.unsupported(division.span, "PROCEDURE DIVISION USING");
+        }
+        for paragraph in &division.paragraphs {
+            if division.sections.iter().any(|section| {
+                section
+                    .paragraphs
+                    .iter()
+                    .any(|member| member.span == paragraph.span)
+            }) {
+                continue;
+            }
+            let number = self.units.len();
+            self.units.push(paragraph.statements.clone());
+            self.paragraphs
+                .entry(paragraph.name.to_ascii_uppercase())
+                .or_insert(number);
+        }
+        for section in &division.sections {
+            let first = self.units.len();
+            if !section.statements.is_empty() || section.paragraphs.is_empty() {
+                self.units.push(section.statements.clone());
+            }
+            for paragraph in &section.paragraphs {
+                let number = self.units.len();
+                self.units.push(paragraph.statements.clone());
+                self.paragraphs
+                    .entry(paragraph.name.to_ascii_uppercase())
+                    .or_insert(number);
+            }
+            let last = self.units.len() - 1;
+            self.sections
+                .entry(section.name.to_ascii_uppercase())
+                .or_insert((first, last));
+        }
+    }
+
+    fn procedure_range(&self, name: &str) -> Option<(usize, usize)> {
+        let upper = name.to_ascii_uppercase();
+        self.paragraphs
+            .get(&upper)
+            .map(|&index| (index, index))
+            .or_else(|| self.sections.get(&upper).copied())
+    }
+
     fn emit_program(&mut self) {
         let mut out = String::new();
         out.push_str(RUNTIME_HEADER);
@@ -356,37 +431,82 @@ impl Generator<'_> {
         self.output.push('\n');
         self.emit_initialization();
 
-        let (statements, paragraphs) = match &self.program.program.procedure_division {
-            Some(division) => {
-                if !division.sections.is_empty() {
-                    self.unsupported(division.span, "PROCEDURE DIVISION SECTION");
-                }
-                if !division.using.is_empty() {
-                    self.unsupported(division.span, "PROCEDURE DIVISION USING");
-                }
-                (division.statements.clone(), division.paragraphs.clone())
-            }
-            None => (Vec::new(), Vec::new()),
-        };
+        let statements = self
+            .program
+            .program
+            .procedure_division
+            .as_ref()
+            .map(|division| division.statements.clone())
+            .unwrap_or_default();
 
-        for index in 0..paragraphs.len() {
-            writeln!(self.output, "static void cob_paragraph_{index}(void);").unwrap();
-        }
-        self.output.push('\n');
-        for (index, paragraph) in paragraphs.iter().enumerate() {
-            writeln!(self.output, "static void cob_paragraph_{index}(void) {{").unwrap();
-            for statement in &paragraph.statements {
-                self.emit_statement(statement, 1);
+        if !self.units.is_empty() {
+            self.output
+                .push_str("static void cob_run(int unit, int end_unit);\n");
+            for index in 0..self.units.len() {
+                writeln!(self.output, "static int cob_unit_{index}(void);").unwrap();
             }
+            self.output.push('\n');
+
+            writeln!(
+                self.output,
+                "static void cob_run(int unit, int end_unit) {{"
+            )
+            .unwrap();
+            writeln!(
+                self.output,
+                "    while (unit >= 0 && unit < {}) {{",
+                self.units.len()
+            )
+            .unwrap();
+            self.output.push_str("        int current = unit;\n");
+            self.output.push_str("        int next;\n");
+            self.output.push_str("        switch (current) {\n");
+            for index in 0..self.units.len() {
+                writeln!(
+                    self.output,
+                    "            case {index}: next = cob_unit_{index}(); break;"
+                )
+                .unwrap();
+            }
+            self.output
+                .push_str("            default: cob_fail(\"invalid procedure unit\"); return;\n");
+            self.output.push_str("        }\n");
+            self.output.push_str("        if (next == -1) {\n");
+            self.output
+                .push_str("            if (current == end_unit) {\n");
+            self.output.push_str("                return;\n");
+            self.output.push_str("            }\n");
+            self.output.push_str("            unit = current + 1;\n");
+            self.output.push_str("        } else {\n");
+            self.output.push_str("            unit = next;\n");
+            self.output.push_str("        }\n");
+            self.output.push_str("    }\n");
+            self.output.push_str("    if (end_unit >= 0) {\n");
+            self.output.push_str("        exit(EXIT_SUCCESS);\n");
+            self.output.push_str("    }\n");
             self.output.push_str("}\n\n");
+
+            for (index, unit_statements) in self.units.clone().iter().enumerate() {
+                self.in_unit = true;
+                writeln!(self.output, "static int cob_unit_{index}(void) {{").unwrap();
+                for statement in unit_statements {
+                    self.emit_statement(statement, 1);
+                }
+                debug_assert!(self.loop_stack.is_empty());
+                self.in_unit = false;
+                self.output.push_str("    return -1;\n}\n\n");
+            }
         }
+
+        self.in_unit = false;
         self.output
             .push_str("int main(void) {\n    cob_initialize();\n");
         for statement in &statements {
             self.emit_statement(statement, 1);
         }
-        for index in 0..paragraphs.len() {
-            writeln!(self.output, "    cob_paragraph_{index}();").unwrap();
+        debug_assert!(self.loop_stack.is_empty());
+        if !self.units.is_empty() {
+            self.output.push_str("    cob_run(0, -1);\n");
         }
         self.output.push_str("    return EXIT_SUCCESS;\n}\n");
     }
@@ -850,7 +970,31 @@ impl Generator<'_> {
             Statement::Read(value) => self.emit_read(value, indent),
             Statement::Write(value) => self.emit_write(value, indent),
             Statement::Start(value) => self.emit_start(value, indent),
-            Statement::Continue(_) | Statement::Exit(_) | Statement::ExitProgram(_) => {}
+            Statement::Continue(_)
+            | Statement::Exit(_)
+            | Statement::ExitProgram(_)
+            | Statement::Paragraph(..) => {}
+            Statement::ExitParagraph(span) => {
+                if self.in_unit {
+                    self.line(indent, "return -1;");
+                } else {
+                    self.unsupported(*span, "EXIT PARAGRAPH outside a paragraph");
+                }
+            }
+            Statement::ExitPerform { cycle, span } => match self.loop_stack.last_mut() {
+                Some(labels) => {
+                    let target = if *cycle {
+                        labels.used_cycle = true;
+                        labels.cycle_label.clone()
+                    } else {
+                        labels.used_end = true;
+                        labels.end_label.clone()
+                    };
+                    self.line(indent, &format!("goto {target};"));
+                }
+                None => self.unsupported(*span, "EXIT PERFORM outside inline PERFORM"),
+            },
+            Statement::GoTo(go_to) => self.emit_go_to(go_to, indent),
             Statement::StopRun(_) | Statement::Goback(_) => {
                 self.line(indent, "exit(EXIT_SUCCESS);");
             }
@@ -864,29 +1008,77 @@ impl Generator<'_> {
         }
     }
 
-    fn paragraph_index(&mut self, name: &str, span: Span) -> Option<usize> {
-        let index = self
-            .program
-            .program
-            .procedure_division
-            .as_ref()
-            .and_then(|division| {
-                division
-                    .paragraphs
-                    .iter()
-                    .position(|paragraph| paragraph.name.eq_ignore_ascii_case(name))
-            });
-        if index.is_none() {
-            self.unsupported(span, "unknown paragraph");
+    fn emit_go_to(&mut self, go_to: &GoToStatement, indent: usize) {
+        let Some((first, _)) = self.procedure_range(&go_to.target) else {
+            self.unsupported(go_to.span, "unknown paragraph");
+            return;
+        };
+        if self.in_unit {
+            self.line(indent, &format!("return {first};"));
+        } else {
+            self.line(indent, &format!("cob_run({first}, -1);"));
+            self.line(indent, "return EXIT_SUCCESS;");
         }
-        index
+    }
+
+    fn resolve_perform_range(
+        &mut self,
+        first: &str,
+        last: &str,
+        span: Span,
+    ) -> Option<(usize, usize)> {
+        let (Some((first_start, _)), Some((_, last_end))) =
+            (self.procedure_range(first), self.procedure_range(last))
+        else {
+            self.unsupported(span, "unknown paragraph");
+            return None;
+        };
+        Some((first_start, last_end))
     }
 
     fn emit_perform(&mut self, perform: &PerformStatement, indent: usize) {
         match perform {
             PerformStatement::ProcedureName(name, span) => {
-                if let Some(index) = self.paragraph_index(name, *span) {
-                    self.line(indent, &format!("cob_paragraph_{index}();"));
+                if let Some((first, last)) = self.resolve_perform_range(name, name, *span) {
+                    self.line(indent, &format!("cob_run({first}, {last});"));
+                }
+            }
+            PerformStatement::Thru {
+                first,
+                last,
+                span,
+                control,
+            } => {
+                let Some(range) = self.resolve_perform_range(first, last, *span) else {
+                    return;
+                };
+                match control {
+                    None => self.line(indent, &format!("cob_run({}, {});", range.0, range.1)),
+                    Some(PerformControl::Times(times)) => {
+                        self.emit_perform_times(times, false, indent, |this, ind| {
+                            this.line(ind, &format!("cob_run({}, {});", range.0, range.1));
+                        });
+                    }
+                    Some(PerformControl::Until(condition)) => {
+                        self.emit_perform_until(condition, false, indent, |this, ind| {
+                            this.line(ind, &format!("cob_run({}, {});", range.0, range.1));
+                        });
+                    }
+                    Some(PerformControl::Varying(varying)) => {
+                        self.emit_perform_varying(varying, Some(range), indent);
+                    }
+                }
+            }
+            PerformStatement::Times {
+                times,
+                paragraph,
+                span,
+            } => {
+                if let Some((first, last)) = self.resolve_perform_range(paragraph, paragraph, *span)
+                {
+                    self.emit_perform_times(times, false, indent, |this, ind| {
+                        this.line(ind, &format!("cob_run({first}, {last});"));
+                    });
                 }
             }
             PerformStatement::Until {
@@ -894,16 +1086,258 @@ impl Generator<'_> {
                 paragraph,
                 span,
             } => {
-                if let (Some(index), Some(condition)) = (
-                    self.paragraph_index(paragraph, *span),
-                    self.condition(condition),
-                ) {
-                    self.line(indent, &format!("while (!({condition})) {{"));
-                    self.line(indent + 1, &format!("cob_paragraph_{index}();"));
-                    self.line(indent, "}");
+                if let Some((first, last)) = self.resolve_perform_range(paragraph, paragraph, *span)
+                {
+                    self.emit_perform_until(condition, false, indent, |this, ind| {
+                        this.line(ind, &format!("cob_run({first}, {last});"));
+                    });
                 }
             }
-            _ => self.unsupported(perform_span(perform), "PERFORM form"),
+            PerformStatement::Varying(varying) => {
+                if let Some(paragraph) = &varying.paragraph {
+                    if let Some(range) =
+                        self.resolve_perform_range(paragraph, paragraph, varying.span)
+                    {
+                        self.emit_perform_varying(varying, Some(range), indent);
+                    }
+                } else {
+                    self.emit_perform_varying(varying, None, indent);
+                }
+            }
+            PerformStatement::Inline(inline) => {
+                if let Some(times) = &inline.times {
+                    self.emit_perform_times(times, true, indent, |this, ind| {
+                        this.emit_block(&inline.body, ind);
+                    });
+                } else if let Some(condition) = &inline.condition {
+                    self.emit_perform_until(condition, true, indent, |this, ind| {
+                        this.emit_block(&inline.body, ind);
+                    });
+                } else {
+                    let id = self.temporary();
+                    let cycle_label = format!("cob_cycle_{id}");
+                    let end_label = format!("cob_end_{id}");
+                    self.loop_stack.push(LoopLabels {
+                        cycle_label: cycle_label.clone(),
+                        end_label: end_label.clone(),
+                        used_cycle: false,
+                        used_end: false,
+                    });
+                    self.emit_block(&inline.body, indent);
+                    let labels = self.loop_stack.pop().expect("loop stack underflow");
+                    if labels.used_cycle {
+                        self.line(indent, &format!("{cycle_label}:;"));
+                    }
+                    if labels.used_end {
+                        self.line(indent, &format!("{end_label}:;"));
+                    }
+                }
+            }
+        }
+    }
+
+    fn emit_perform_times(
+        &mut self,
+        times: &Expression,
+        inline: bool,
+        indent: usize,
+        body: impl FnOnce(&mut Self, usize),
+    ) {
+        let Some(expr) = self.numeric_expression(times, None) else {
+            return;
+        };
+        let id = self.temporary();
+        let cycle_label = format!("cob_cycle_{id}");
+        let end_label = format!("cob_end_{id}");
+        self.line(indent, "{");
+        self.line(
+            indent + 1,
+            &format!("long long cob_times_{id} = cob_num_to_integer({expr});"),
+        );
+        self.line(indent + 1, &format!("while (cob_times_{id} > 0) {{"));
+        self.line(indent + 2, &format!("--cob_times_{id};"));
+        if inline {
+            self.loop_stack.push(LoopLabels {
+                cycle_label: cycle_label.clone(),
+                end_label: end_label.clone(),
+                used_cycle: false,
+                used_end: false,
+            });
+            body(self, indent + 2);
+            let labels = self.loop_stack.pop().expect("loop stack underflow");
+            if labels.used_cycle {
+                self.line(indent + 2, &format!("{cycle_label}:;"));
+            }
+            self.line(indent + 1, "}");
+            if labels.used_end {
+                self.line(indent + 1, &format!("{end_label}:;"));
+            }
+        } else {
+            body(self, indent + 2);
+            self.line(indent + 1, "}");
+        }
+        self.line(indent, "}");
+    }
+
+    fn emit_perform_until(
+        &mut self,
+        condition: &Condition,
+        inline: bool,
+        indent: usize,
+        body: impl FnOnce(&mut Self, usize),
+    ) {
+        let Some(cond) = self.condition(condition) else {
+            return;
+        };
+        if inline {
+            let id = self.temporary();
+            let cycle_label = format!("cob_cycle_{id}");
+            let end_label = format!("cob_end_{id}");
+            self.line(indent, &format!("while (!({cond})) {{"));
+            self.loop_stack.push(LoopLabels {
+                cycle_label: cycle_label.clone(),
+                end_label: end_label.clone(),
+                used_cycle: false,
+                used_end: false,
+            });
+            body(self, indent + 1);
+            let labels = self.loop_stack.pop().expect("loop stack underflow");
+            if labels.used_cycle {
+                self.line(indent + 1, &format!("{cycle_label}:;"));
+            }
+            self.line(indent, "}");
+            if labels.used_end {
+                self.line(indent, &format!("{end_label}:;"));
+            }
+        } else {
+            self.line(indent, &format!("while (!({cond})) {{"));
+            body(self, indent + 1);
+            self.line(indent, "}");
+        }
+    }
+
+    fn emit_perform_varying(
+        &mut self,
+        varying: &PerformVarying,
+        target_range: Option<(usize, usize)>,
+        indent: usize,
+    ) {
+        let clauses: Vec<(&Expression, &Expression, &Expression, &Condition)> = std::iter::once((
+            &varying.variable,
+            &varying.from,
+            &varying.by,
+            &varying.condition,
+        ))
+        .chain(varying.after.iter().map(|after: &PerformAfter| {
+            (&after.variable, &after.from, &after.by, &after.condition)
+        }))
+        .collect();
+
+        if target_range.is_none() {
+            let id = self.temporary();
+            let cycle_label = format!("cob_cycle_{id}");
+            let end_label = format!("cob_end_{id}");
+            self.loop_stack.push(LoopLabels {
+                cycle_label,
+                end_label: end_label.clone(),
+                used_cycle: false,
+                used_end: false,
+            });
+            self.emit_varying_clauses(&clauses, target_range, &varying.body, indent);
+            let labels = self.loop_stack.pop().expect("loop stack underflow");
+            if labels.used_end {
+                self.line(indent, &format!("{end_label}:;"));
+            }
+        } else {
+            self.emit_varying_clauses(&clauses, target_range, &varying.body, indent);
+        }
+    }
+
+    fn emit_varying_clauses(
+        &mut self,
+        clauses: &[(&Expression, &Expression, &Expression, &Condition)],
+        target_range: Option<(usize, usize)>,
+        body: &[Statement],
+        indent: usize,
+    ) {
+        let Some((variable, from, by, condition)) = clauses.first().copied() else {
+            if let Some((first, last)) = target_range {
+                self.line(indent, &format!("cob_run({first}, {last});"));
+            } else {
+                self.emit_block(body, indent);
+                if let Some(labels) = self.loop_stack.last()
+                    && labels.used_cycle
+                {
+                    let label = labels.cycle_label.clone();
+                    self.line(indent, &format!("{label}:;"));
+                }
+            }
+            return;
+        };
+
+        self.emit_varying_assign(variable, from, indent);
+        let Some(cond) = self.condition(condition) else {
+            return;
+        };
+        self.line(indent, &format!("while (!({cond})) {{"));
+        self.emit_varying_clauses(&clauses[1..], target_range, body, indent + 1);
+        self.emit_varying_step(variable, by, indent + 1);
+        self.line(indent, "}");
+    }
+
+    fn emit_varying_assign(&mut self, target: &Expression, value: &Expression, indent: usize) {
+        let Some(value_expr) = self.numeric_expression(value, None) else {
+            return;
+        };
+        if let Expression::Identifier(name, span) = target
+            && let Some(Binding::Index(index)) = self.resolve(name, *span)
+        {
+            self.line(
+                indent,
+                &format!("cob_index_{index} = cob_num_to_integer({value_expr});"),
+            );
+            return;
+        }
+        if let Some((field, item)) = self.field_expression(target) {
+            if !item_is_numeric(&item) {
+                self.unsupported(
+                    expression_span(target),
+                    "non-numeric PERFORM VARYING variable",
+                );
+                return;
+            }
+            self.line(
+                indent,
+                &format!("(void)cob_store({field}, {value_expr}, 0);"),
+            );
+        }
+    }
+
+    fn emit_varying_step(&mut self, target: &Expression, by: &Expression, indent: usize) {
+        let Some(by_expr) = self.numeric_expression(by, None) else {
+            return;
+        };
+        if let Expression::Identifier(name, span) = target
+            && let Some(Binding::Index(index)) = self.resolve(name, *span)
+        {
+            self.line(
+                indent,
+                &format!("cob_index_{index} = cob_index_add(cob_index_{index}, cob_num_to_integer({by_expr}));"),
+            );
+            return;
+        }
+        if let Some((field, item)) = self.field_expression(target) {
+            if !item_is_numeric(&item) {
+                self.unsupported(
+                    expression_span(target),
+                    "non-numeric PERFORM VARYING variable",
+                );
+                return;
+            }
+            self.line(
+                indent,
+                &format!("(void)cob_store({field}, cob_num_add(cob_load({field}), {by_expr}), 0);"),
+            );
         }
     }
 
@@ -1334,31 +1768,56 @@ impl Generator<'_> {
     }
 
     fn emit_evaluate(&mut self, evaluate: &EvaluateStatement, indent: usize) {
-        if !evaluate.also_subjects.is_empty() {
-            self.unsupported(evaluate.span, "EVALUATE ALSO");
-            return;
-        }
-        let Some(numeric) = self.expression_is_numeric(&evaluate.subject) else {
-            return;
-        };
-        let subject = if numeric {
-            self.numeric_expression(&evaluate.subject, None)
-        } else {
-            self.text_expression(&evaluate.subject)
-        };
-        let Some(subject) = subject else {
-            return;
-        };
+        let subjects: Vec<&Expression> = std::iter::once(&evaluate.subject)
+            .chain(&evaluate.also_subjects)
+            .collect();
         let temporary = self.temporary();
         self.line(indent, "{");
-        self.line(
-            indent + 1,
-            &format!(
-                "{} cob_subject_{temporary} = {subject};",
-                if numeric { "CobNum" } else { "CobText" }
-            ),
-        );
-        self.line(indent + 1, &format!("(void)cob_subject_{temporary};"));
+        let mut eval_subjects = Vec::with_capacity(subjects.len());
+        for (column, subject) in subjects.iter().enumerate() {
+            match subject {
+                Expression::FigurativeConstant(word, _) if word == "TRUE" => {
+                    eval_subjects.push(EvaluateSubject::Bool(true));
+                }
+                Expression::FigurativeConstant(word, _) if word == "FALSE" => {
+                    eval_subjects.push(EvaluateSubject::Bool(false));
+                }
+                _ => {
+                    let Some(numeric) = self.expression_is_numeric(subject) else {
+                        self.line(indent, "}");
+                        return;
+                    };
+                    let value = if numeric {
+                        self.numeric_expression(subject, None)
+                    } else {
+                        self.text_expression(subject)
+                    };
+                    let Some(value) = value else {
+                        self.line(indent, "}");
+                        return;
+                    };
+                    let var = if subjects.len() == 1 {
+                        format!("cob_subject_{temporary}")
+                    } else {
+                        format!("cob_subject_{temporary}_{column}")
+                    };
+                    self.line(
+                        indent + 1,
+                        &format!(
+                            "{} {var} = {value};",
+                            if numeric { "CobNum" } else { "CobText" }
+                        ),
+                    );
+                    self.line(indent + 1, &format!("(void){var};"));
+                    eval_subjects.push(if numeric {
+                        EvaluateSubject::Numeric(var)
+                    } else {
+                        EvaluateSubject::Text(var)
+                    });
+                }
+            }
+        }
+
         let mut first = true;
         for when in &evaluate.whens {
             if when.other {
@@ -1368,14 +1827,46 @@ impl Generator<'_> {
                     self.line(indent + 1, "else {");
                 }
             } else {
-                let mut choices = Vec::new();
-                for choice in &when.choices {
-                    if let Some(choice) = self.evaluate_choice(choice, numeric, temporary) {
-                        choices.push(choice);
+                if when.choices.is_empty() {
+                    self.unsupported(when.span, "empty EVALUATE WHEN");
+                    continue;
+                }
+                let mut rows = Vec::new();
+                for (row_index, first_choice) in when.choices.iter().enumerate() {
+                    let also_row = when
+                        .also_choices
+                        .get(row_index)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    if also_row.len() != evaluate.also_subjects.len() {
+                        self.unsupported(when.span, "EVALUATE ALSO choice count");
+                        continue;
+                    }
+                    let mut column_checks = Vec::new();
+                    let mut row_ok = true;
+                    for (subject, choice) in eval_subjects
+                        .iter()
+                        .zip(std::iter::once(first_choice).chain(also_row.iter()))
+                    {
+                        match self.evaluate_choice(subject, choice) {
+                            Ok(Some(check)) => column_checks.push(check),
+                            Ok(None) => {}
+                            Err(()) => {
+                                row_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if row_ok {
+                        let row_expr = match column_checks.len() {
+                            0 => "1".to_string(),
+                            1 => column_checks.pop().unwrap(),
+                            _ => format!("({})", column_checks.join(" && ")),
+                        };
+                        rows.push(row_expr);
                     }
                 }
-                if choices.is_empty() {
-                    self.unsupported(when.span, "empty EVALUATE WHEN");
+                if rows.is_empty() {
                     continue;
                 }
                 self.line(
@@ -1383,7 +1874,7 @@ impl Generator<'_> {
                     &format!(
                         "{}if ({}) {{",
                         if first { "" } else { "else " },
-                        choices.join(" || ")
+                        rows.join(" || ")
                     ),
                 );
             }
@@ -1396,13 +1887,12 @@ impl Generator<'_> {
 
     fn evaluate_choice(
         &mut self,
+        subject: &EvaluateSubject,
         choice: &EvaluateChoice,
-        numeric: bool,
-        subject: usize,
-    ) -> Option<String> {
-        let compare = |value: &str| {
+    ) -> Result<Option<String>, ()> {
+        let compare = |var: &str, numeric: bool, value: &str| {
             format!(
-                "{}(cob_subject_{subject}, {value})",
+                "{}({var}, {value})",
                 if numeric {
                     "cob_num_compare"
                 } else {
@@ -1411,38 +1901,69 @@ impl Generator<'_> {
             )
         };
         match choice {
-            EvaluateChoice::Value(value) => {
-                let actual = self.expression_is_numeric(value)?;
-                if actual != numeric {
-                    self.unsupported(expression_span(value), "EVALUATE choice category");
-                    return None;
+            EvaluateChoice::Any => Ok(None),
+            EvaluateChoice::Condition(condition) => {
+                let checked = self.condition(condition).ok_or(())?;
+                if matches!(subject, EvaluateSubject::Bool(false)) {
+                    Ok(Some(format!("!({checked})")))
+                } else {
+                    Ok(Some(checked))
                 }
-                let value = if numeric {
-                    self.numeric_expression(value, None)?
-                } else {
-                    self.text_expression(value)?
-                };
-                Some(format!("({} == 0)", compare(&value)))
             }
-            EvaluateChoice::Range(first, last) => {
-                let first = if numeric {
-                    self.numeric_expression(first, None)?
-                } else {
-                    self.text_expression(first)?
-                };
-                let last = if numeric {
-                    self.numeric_expression(last, None)?
-                } else {
-                    self.text_expression(last)?
-                };
-                Some(format!(
-                    "({} >= 0 && {} <= 0)",
-                    compare(&first),
-                    compare(&last)
-                ))
-            }
-            EvaluateChoice::Any => Some("1".to_string()),
-            EvaluateChoice::Condition(condition) => self.condition(condition),
+            EvaluateChoice::Value(value) => match subject {
+                EvaluateSubject::Bool(_) => {
+                    self.unsupported(expression_span(value), "EVALUATE choice category");
+                    Err(())
+                }
+                EvaluateSubject::Numeric(var) | EvaluateSubject::Text(var) => {
+                    let numeric = matches!(subject, EvaluateSubject::Numeric(_));
+                    let actual = self.expression_is_numeric(value).ok_or(())?;
+                    if actual != numeric {
+                        self.unsupported(expression_span(value), "EVALUATE choice category");
+                        return Err(());
+                    }
+                    let rendered = if numeric {
+                        self.numeric_expression(value, None).ok_or(())?
+                    } else {
+                        self.text_expression(value).ok_or(())?
+                    };
+                    Ok(Some(format!("({} == 0)", compare(var, numeric, &rendered))))
+                }
+            },
+            EvaluateChoice::Range(first, last) => match subject {
+                EvaluateSubject::Bool(_) => {
+                    self.unsupported(expression_span(first), "EVALUATE choice category");
+                    Err(())
+                }
+                EvaluateSubject::Numeric(var) | EvaluateSubject::Text(var) => {
+                    let numeric = matches!(subject, EvaluateSubject::Numeric(_));
+                    let first_num = self.expression_is_numeric(first).ok_or(())?;
+                    let last_num = self.expression_is_numeric(last).ok_or(())?;
+                    if first_num != numeric {
+                        self.unsupported(expression_span(first), "EVALUATE choice category");
+                        return Err(());
+                    }
+                    if last_num != numeric {
+                        self.unsupported(expression_span(last), "EVALUATE choice category");
+                        return Err(());
+                    }
+                    let first_expr = if numeric {
+                        self.numeric_expression(first, None).ok_or(())?
+                    } else {
+                        self.text_expression(first).ok_or(())?
+                    };
+                    let last_expr = if numeric {
+                        self.numeric_expression(last, None).ok_or(())?
+                    } else {
+                        self.text_expression(last).ok_or(())?
+                    };
+                    Ok(Some(format!(
+                        "({} >= 0 && {} <= 0)",
+                        compare(var, numeric, &first_expr),
+                        compare(var, numeric, &last_expr)
+                    )))
+                }
+            },
         }
     }
 

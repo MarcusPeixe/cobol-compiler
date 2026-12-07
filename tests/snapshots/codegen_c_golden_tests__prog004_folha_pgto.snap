@@ -20,12 +20,38 @@ static void cob_initialize(void) {
     (void)cob_store(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
 }
 
-static void cob_paragraph_0(void);
-static void cob_paragraph_1(void);
-static void cob_paragraph_2(void);
-static void cob_paragraph_3(void);
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
+static int cob_unit_1(void);
+static int cob_unit_2(void);
+static int cob_unit_3(void);
 
-static void cob_paragraph_0(void) {
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 4) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            case 1: next = cob_unit_1(); break;
+            case 2: next = cob_unit_2(); break;
+            case 3: next = cob_unit_3(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
     {
         CobText cob_text_0 = cob_text("JOSEA1111111A1A4MARIA2222222A2  FABIO3333333A2A3", 48);
         unsigned char *cob_copy_0 = cob_copy_text(cob_text_0);
@@ -50,22 +76,23 @@ static void cob_paragraph_0(void) {
     cob_display("====00001-DISPLAY-TRABALHADOR====", 33);
     cob_display("\n", 1);
     while (!((cob_num_compare(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), cob_num_parse("3", 1)) > 0))) {
-        cob_paragraph_1();
+        cob_run(1, 1);
     }
     cob_display(" ", 1);
     cob_display("\n", 1);
     cob_display("====00002-DISPLAY-BY-SEARCH====", 31);
     cob_display("\n", 1);
-    cob_paragraph_2();
+    cob_run(2, 2);
     cob_display(" ", 1);
     cob_display("\n", 1);
     cob_display("====00003-REMOVE-TRABALHADOR====", 32);
     cob_display("\n", 1);
-    cob_paragraph_3();
+    cob_run(3, 3);
     exit(EXIT_SUCCESS);
+    return -1;
 }
 
-static void cob_paragraph_1(void) {
+static int cob_unit_1(void) {
     cob_display(" ", 1);
     cob_display("\n", 1);
     cob_display("IDX=", 4);
@@ -90,9 +117,10 @@ static void cob_paragraph_1(void) {
         CobNum cob_value_2 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
         (void)cob_store(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), cob_value_2), 0);
     }
+    return -1;
 }
 
-static void cob_paragraph_2(void) {
+static int cob_unit_2(void) {
     {
         long long cob_set_3 = cob_num_to_integer(cob_num_parse("1", 1));
         cob_index_0 = cob_set_3;
@@ -119,9 +147,10 @@ static void cob_paragraph_2(void) {
             cob_display("\n", 1);
         }
     }
+    return -1;
 }
 
-static void cob_paragraph_3(void) {
+static int cob_unit_3(void) {
     {
         long long cob_set_5 = cob_num_to_integer(cob_num_parse("2", 1));
         cob_index_0 = cob_set_5;
@@ -129,14 +158,12 @@ static void cob_paragraph_3(void) {
     cob_fill(cob_field(cob_ws + (0 + cob_index(cob_num_integer(cob_index_0), 3) * 16), 16, 0, 0, 0, 0, ""), 0);
     cob_display_field(cob_field(cob_ws + (0), 48, 0, 0, 0, 0, ""));
     cob_display("\n", 1);
+    return -1;
 }
 
 int main(void) {
     cob_initialize();
-    cob_paragraph_0();
-    cob_paragraph_1();
-    cob_paragraph_2();
-    cob_paragraph_3();
+    cob_run(0, -1);
     return EXIT_SUCCESS;
 }
 
