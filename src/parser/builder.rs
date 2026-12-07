@@ -2856,21 +2856,6 @@ fn is_figurative_constant(word: &str) -> bool {
     )
 }
 
-impl Expression {
-    fn span(&self) -> Span {
-        match self {
-            Expression::Identifier(_, span) => *span,
-            Expression::NumericLiteral(_, span) => *span,
-            Expression::StringLiteral(_, span) => *span,
-            Expression::FigurativeConstant(_, span) => *span,
-            Expression::Subscript { span, .. } | Expression::RefMod { span, .. } => *span,
-            Expression::FunctionCall { span, .. } => *span,
-            Expression::BinaryOp { span, .. } => *span,
-            Expression::UnaryOp { span, .. } => *span,
-        }
-    }
-}
-
 fn expression_reference_name(expression: &Expression) -> String {
     match expression {
         Expression::Identifier(name, _) => name.clone(),
@@ -2907,17 +2892,5 @@ fn last_relation(condition: &Condition) -> Option<(&Expression, BinaryOperator)>
         Condition::And { right, .. } | Condition::Or { right, .. } => last_relation(right),
         Condition::Not { condition, .. } => last_relation(condition),
         Condition::ConditionName { .. } => None,
-    }
-}
-
-impl Condition {
-    fn span(&self) -> Span {
-        match self {
-            Condition::ConditionName { span, .. } => *span,
-            Condition::Relation { span, .. } => *span,
-            Condition::And { span, .. } => *span,
-            Condition::Or { span, .. } => *span,
-            Condition::Not { span, .. } => *span,
-        }
     }
 }

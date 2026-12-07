@@ -662,3 +662,31 @@ pub enum Condition {
         span: Span,
     },
 }
+
+impl Expression {
+    pub fn span(&self) -> Span {
+        match self {
+            Expression::Identifier(_, span)
+            | Expression::NumericLiteral(_, span)
+            | Expression::StringLiteral(_, span)
+            | Expression::FigurativeConstant(_, span)
+            | Expression::Subscript { span, .. }
+            | Expression::RefMod { span, .. }
+            | Expression::FunctionCall { span, .. }
+            | Expression::BinaryOp { span, .. }
+            | Expression::UnaryOp { span, .. } => *span,
+        }
+    }
+}
+
+impl Condition {
+    pub fn span(&self) -> Span {
+        match self {
+            Condition::ConditionName { span, .. }
+            | Condition::Relation { span, .. }
+            | Condition::And { span, .. }
+            | Condition::Or { span, .. }
+            | Condition::Not { span, .. } => *span,
+        }
+    }
+}
