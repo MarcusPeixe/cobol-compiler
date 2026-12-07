@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Context;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 use cobol_compiler::codegen::{
-    Subprogram, collect_static_calls, find_subprogram, generate_with_subprograms,
+    self, Subprogram, collect_static_calls, find_subprogram, generate_with_subprograms,
 };
 use cobol_compiler::diagnostics::Diagnostic;
 use cobol_compiler::lexer::lex;
@@ -54,7 +54,7 @@ enum Command {
         #[arg(long)]
         debug_lines: bool,
     },
-    /// Compile a source file to MIPS assembly for the MARS simulator.
+    /// Compile a source file to MIPS assembly (default) or standalone C11.
     Compile {
         file: PathBuf,
         /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
@@ -63,13 +63,23 @@ enum Command {
         /// Compile lines with 'D' in column 7 instead of skipping them.
         #[arg(long)]
         debug_lines: bool,
-        /// Write the assembly to this file instead of stdout.
+        /// Target backend (`mips` or `c`).
+        #[arg(long, value_enum, default_value_t = Target::Mips)]
+        target: Target,
+        /// Write the generated output to this file instead of stdout.
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Run the result with `Mars nc` (requires Mars on PATH).
+        /// Run the compiled program (`Mars nc` for mips, `cc` + execute for c).
         #[arg(long)]
         run: bool,
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum Target {
+    #[default]
+    Mips,
+    C,
 }
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -93,9 +103,13 @@ fn main() -> anyhow::Result<ExitCode> {
             file,
             include,
             debug_lines,
+            target,
             output,
             run,
-        } => run_compile(&file, include, debug_lines, output.as_deref(), run),
+        } => match target {
+            Target::Mips => run_compile(&file, include, debug_lines, output.as_deref(), run),
+            Target::C => run_compile_c(&file, include, debug_lines, output.as_deref(), run),
+        },
     }
 }
 
@@ -236,6 +250,103 @@ fn run_compile(
         Some(out) => std::fs::write(out, &assembly)
             .with_context(|| format!("cannot write {}", out.display()))?,
         None => print!("{assembly}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+    }
+    matches!(
+        (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+        (Ok(ca), Ok(cb)) if ca == cb
+    )
+}
+
+fn run_compile_c(
+    path: &Path,
+    include: Vec<PathBuf>,
+    debug_lines: bool,
+    output: Option<&Path>,
+    run: bool,
+) -> anyhow::Result<ExitCode> {
+    if let Some(out) = output
+        && is_same_file(path, out)
+    {
+        anyhow::bail!("output file must differ from the COBOL input");
+    }
+
+    let LexedSource {
+        map,
+        tokens,
+        mut diagnostics,
+    } = lex_file(path, include, debug_lines)?;
+    let (program, parse_diagnostics) = parse(tokens);
+    diagnostics.extend(parse_diagnostics);
+    let (analyzed, semantic_diagnostics) = analyze(&program);
+    diagnostics.extend(semantic_diagnostics);
+
+    let generated = if diagnostics.iter().any(Diagnostic::is_error) {
+        None
+    } else {
+        match codegen::c::generate(&analyzed) {
+            Ok(c) => Some(c),
+            Err(codegen_diagnostics) => {
+                diagnostics.extend(codegen_diagnostics);
+                None
+            }
+        }
+    };
+    let failed = diagnostics.iter().any(Diagnostic::is_error);
+    for diagnostic in diagnostics {
+        eprintln!("{:?}", diagnostic.into_report(&map));
+    }
+    let Some(c_source) = generated.filter(|_| !failed) else {
+        return Ok(ExitCode::FAILURE);
+    };
+
+    if run {
+        let pid = std::process::id();
+        let c_path = output
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| std::env::temp_dir().join(format!("cobol-compiler-out-{pid}.c")));
+        let bin_path = std::env::temp_dir().join(format!("cobol-compiler-out-{pid}"));
+        std::fs::write(&c_path, &c_source)
+            .with_context(|| format!("cannot write {}", c_path.display()))?;
+        let compile_status = std::process::Command::new("cc")
+            .arg("-std=c11")
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&bin_path)
+            .status()
+            .context("cannot run cc")?;
+        if output.is_none() {
+            let _ = std::fs::remove_file(&c_path);
+        }
+        if !compile_status.success() {
+            let _ = std::fs::remove_file(&bin_path);
+            return Ok(ExitCode::FAILURE);
+        }
+        let run_status = std::process::Command::new(&bin_path)
+            .status()
+            .with_context(|| format!("cannot run {}", bin_path.display()))?;
+        let _ = std::fs::remove_file(&bin_path);
+        return Ok(if run_status.success() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
+
+    match output {
+        Some(out) => std::fs::write(out, &c_source)
+            .with_context(|| format!("cannot write {}", out.display()))?,
+        None => print!("{c_source}"),
     }
     Ok(ExitCode::SUCCESS)
 }

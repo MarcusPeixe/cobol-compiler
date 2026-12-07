@@ -1,0 +1,178 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[49];
+static long long cob_index_0;
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    cob_index_0 = 0;
+    for (size_t cob_init_3_0 = 0; cob_init_3_0 < 3; ++cob_init_3_0) {
+        (void)cob_store(cob_field(cob_ws + (5 + cob_init_3_0 * 16), 7, 7, 2, 1, 0, ""), cob_num_integer(0), 0);
+    }
+    for (size_t cob_init_4_0 = 0; cob_init_4_0 < 3; ++cob_init_4_0) {
+        for (size_t cob_init_4_1 = 0; cob_init_4_1 < 2; ++cob_init_4_1) {
+            cob_fill(cob_field(cob_ws + (12 + cob_init_4_0 * 16 + cob_init_4_1 * 2), 2, 0, 0, 0, 0, ""), ' ');
+        }
+    }
+    (void)cob_store(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+}
+
+static void cob_paragraph_0(void);
+static void cob_paragraph_1(void);
+static void cob_paragraph_2(void);
+static void cob_paragraph_3(void);
+
+static void cob_paragraph_0(void) {
+    {
+        CobText cob_text_0 = cob_text("JOSEA1111111A1A4MARIA2222222A2  FABIO3333333A2A3", 48);
+        unsigned char *cob_copy_0 = cob_copy_text(cob_text_0);
+        cob_text_0 = cob_text(cob_copy_0, cob_text_0.length);
+        cob_move_text(cob_field(cob_ws + (0), 48, 0, 0, 0, 0, ""), cob_text_0);
+        free(cob_copy_0);
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====TAB-TRABALHADOR====", 23);
+    cob_display("\n", 1);
+    cob_display("INITIAL VALUE", 13);
+    cob_display("\n", 1);
+    cob_display_field(cob_field(cob_ws + (0), 48, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_1 = cob_num_parse("1", 1);
+        (void)cob_store(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""), cob_move_1, 0);
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====00001-DISPLAY-TRABALHADOR====", 33);
+    cob_display("\n", 1);
+    while (!((cob_num_compare(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), cob_num_parse("3", 1)) > 0))) {
+        cob_paragraph_1();
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====00002-DISPLAY-BY-SEARCH====", 31);
+    cob_display("\n", 1);
+    cob_paragraph_2();
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====00003-REMOVE-TRABALHADOR====", 32);
+    cob_display("\n", 1);
+    cob_paragraph_3();
+    exit(EXIT_SUCCESS);
+}
+
+static void cob_paragraph_1(void) {
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("IDX=", 4);
+    cob_display_field(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("TRABALHADOR(IDX)=", 17);
+    cob_display_field(cob_field(cob_ws + (0 + cob_index(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), 3) * 16), 16, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    cob_display("NOME(IDX)=", 10);
+    cob_display_field(cob_field(cob_ws + (0 + cob_index(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), 3) * 16), 5, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    cob_display("SALARIO(IDX)=", 13);
+    cob_display_field(cob_field(cob_ws + (5 + cob_index(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), 3) * 16), 7, 7, 2, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("DPTO(IDX,1)=", 12);
+    cob_display_field(cob_field(cob_ws + (12 + cob_index(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), 3) * 16 + cob_index(cob_num_parse("1", 1), 2) * 2), 2, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    cob_display("DPTO(IDX,2)=", 12);
+    cob_display_field(cob_field(cob_ws + (12 + cob_index(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), 3) * 16 + cob_index(cob_num_parse("2", 1), 2) * 2), 2, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_2 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (48), 1, 1, 0, 1, 0, "")), cob_value_2), 0);
+    }
+}
+
+static void cob_paragraph_2(void) {
+    {
+        long long cob_set_3 = cob_num_to_integer(cob_num_parse("1", 1));
+        cob_index_0 = cob_set_3;
+    }
+    {
+        int cob_found_4 = 0;
+        if (cob_index_0 < 1) cob_fail("invalid SEARCH index");
+        for (; (unsigned long long)cob_index_0 <= 3ULL; ++cob_index_0) {
+            if ((cob_text_compare(cob_field_text(cob_field(cob_ws + (0 + cob_index(cob_num_integer(cob_index_0), 3) * 16), 5, 0, 0, 0, 0, "")), cob_text("MARIA", 5)) == 0)) {
+                cob_found_4 = 1;
+                cob_display("'WHEN NOME(TID) = MARIA'", 24);
+                cob_display("\n", 1);
+                cob_display("TID=", 4);
+                cob_display_index(cob_index_0);
+                cob_display("\n", 1);
+                cob_display("TRABALHADOR(TID)=", 17);
+                cob_display_field(cob_field(cob_ws + (0 + cob_index(cob_num_integer(cob_index_0), 3) * 16), 16, 0, 0, 0, 0, ""));
+                cob_display("\n", 1);
+                break;
+            }
+        }
+        if (!cob_found_4) {
+            cob_display("TRABALHADOR NOT FOUND", 21);
+            cob_display("\n", 1);
+        }
+    }
+}
+
+static void cob_paragraph_3(void) {
+    {
+        long long cob_set_5 = cob_num_to_integer(cob_num_parse("2", 1));
+        cob_index_0 = cob_set_5;
+    }
+    cob_fill(cob_field(cob_ws + (0 + cob_index(cob_num_integer(cob_index_0), 3) * 16), 16, 0, 0, 0, 0, ""), 0);
+    cob_display_field(cob_field(cob_ws + (0), 48, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+}
+
+int main(void) {
+    cob_initialize();
+    cob_paragraph_0();
+    cob_paragraph_1();
+    cob_paragraph_2();
+    cob_paragraph_3();
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+ 
+====TAB-TRABALHADOR====
+INITIAL VALUE
+JOSEA1111111A1A4MARIA2222222A2  FABIO3333333A2A3
+ 
+====00001-DISPLAY-TRABALHADOR====
+ 
+IDX=1
+TRABALHADOR(IDX)=JOSEA1111111A1A4
+NOME(IDX)=JOSEA
+SALARIO(IDX)=1111111
+DPTO(IDX,1)=A1
+DPTO(IDX,2)=A4
+ 
+IDX=2
+TRABALHADOR(IDX)=MARIA2222222A2  
+NOME(IDX)=MARIA
+SALARIO(IDX)=2222222
+DPTO(IDX,1)=A2
+DPTO(IDX,2)=  
+ 
+IDX=3
+TRABALHADOR(IDX)=FABIO3333333A2A3
+NOME(IDX)=FABIO
+SALARIO(IDX)=3333333
+DPTO(IDX,1)=A2
+DPTO(IDX,2)=A3
+ 
+====00002-DISPLAY-BY-SEARCH====
+'WHEN NOME(TID) = MARIA'
+TID=2
+TRABALHADOR(TID)=MARIA2222222A2  
+ 
+====00003-REMOVE-TRABALHADOR====
+JOSEA1111111A1A4\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00FABIO3333333A2A3

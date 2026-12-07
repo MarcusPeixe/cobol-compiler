@@ -1,0 +1,20 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CONTROL-TEST.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 COUNTER-A PIC 9 VALUE 1.
+       01 COUNTER-B PIC 9 VALUE 0.
+       PROCEDURE DIVISION.
+       MAIN-PROCEDURE.
+           PERFORM HIT UNTIL COUNTER-A = 0.
+           PERFORM HIT WITH TEST BEFORE UNTIL COUNTER-B = 0.
+           EVALUATE 5
+             WHEN ANY DISPLAY "ANY"
+           END-EVALUATE.
+           DISPLAY "DONE".
+           DISPLAY "??/??=??'".
+           STOP RUN.
+       HIT.
+           DISPLAY "HIT".
+           MOVE 0 TO COUNTER-A.
+       END PROGRAM CONTROL-TEST.

@@ -1,0 +1,262 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[36];
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    (void)cob_store(cob_field(cob_ws + (0), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (0), 10, 10, 0, 1, 0, ""), cob_num_parse("10", 2), 0);
+    (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_parse("1", 1), 0);
+    (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_num_parse("1", 1), 0);
+    (void)cob_store(cob_field(cob_ws + (24), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (24), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (26), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (26), 10, 10, 0, 1, 0, ""), cob_num_parse("19", 2), 0);
+}
+
+static void cob_paragraph_0(void);
+
+static void cob_paragraph_0(void) {
+    cob_display("===== start =======", 19);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_0 = cob_num_parse("20", 2);
+        (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_move_0, 0);
+    }
+    cob_display("MOVE 20 TO WRK-VALOR2 -->", 25);
+    cob_display_field(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_1 = cob_load(cob_field(cob_ws + (0), 10, 10, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_move_1, 0);
+    }
+    cob_display("MOVE WRK-VALOR1 TO WRK-VALOR2 -->", 33);
+    cob_display_field(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_2 = cob_num_parse("70", 2);
+        (void)cob_store(cob_field(cob_ws + (0), 10, 10, 0, 1, 0, ""), cob_move_2, 0);
+        (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_move_2, 0);
+    }
+    cob_display("MOVE 70 TO WRK-VALOR1 WRK-VALOR2 -->", 36);
+    cob_display_field(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_3 = cob_load(cob_field(cob_ws + (26), 10, 10, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""), cob_move_3, 0);
+    }
+    cob_display("MOVE WRK-TOTAL OF WRK-TOTAIS TO WRK-VALOR2. -->", 47);
+    cob_display_field(cob_field(cob_ws + (10), 10, 10, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("--------", 8);
+    cob_display("\n", 1);
+    cob_display("A = 1, B = 1, C = 1", 19);
+    cob_display("\n", 1);
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_4 = cob_num_add(cob_num_add(cob_num_integer(0), cob_num_parse("1", 1)), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_4), 0);
+    }
+    cob_display("ADD B C TO A (A = B + C + A) -->", 32);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_5 = cob_num_parse("1", 1);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_5, 0);
+    }
+    {
+        CobNum cob_value_6 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_6), 0);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, "")), cob_value_6), 0);
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("ADD 1 TO A B (A = A + 1; B = B + 1) -->", 39);
+    cob_display("\n", 1);
+    cob_display("A= ", 3);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display(" , B= ", 6);
+    cob_display_field(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_7 = cob_num_add(cob_num_add(cob_num_integer(0), cob_num_parse("1", 1)), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_value_7, 0);
+    }
+    cob_display("ADD B C GIVING A (A = B + C) -->", 32);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("============ SUBTRACT ============= ", 36);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_8 = cob_num_parse("99", 2);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_8, 0);
+    }
+    {
+        CobNum cob_move_9 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_move_9, 0);
+    }
+    cob_display("A= 99, B= 0", 11);
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_10 = cob_num_add(cob_num_add(cob_num_integer(0), cob_num_parse("30", 2)), cob_num_parse("23", 2));
+        cob_value_10 = cob_num_subtract(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_10);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_value_10, 0);
+    }
+    cob_display("SUBTRACT 30 23 FROM A GIVING B.-->", 34);
+    cob_display("\n", 1);
+    cob_display("A= ", 3);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display(" , B= ", 6);
+    cob_display_field(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("============ MULTIPLY ============= ", 36);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_11 = cob_num_parse("40", 2);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_11, 0);
+    }
+    {
+        CobNum cob_move_12 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_move_12, 0);
+    }
+    cob_display("A= 40, B= 0", 11);
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_13 = cob_num_parse("2", 1);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_multiply(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_13), 0);
+    }
+    cob_display("MULTIPLY A BY 2 -->", 19);
+    cob_display("\n", 1);
+    cob_display("A= ", 3);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display(" , B= ", 6);
+    cob_display_field(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("============ MULTIPLY ============= ", 36);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_14 = cob_num_parse("40", 2);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_14, 0);
+    }
+    {
+        CobNum cob_move_15 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_move_15, 0);
+    }
+    cob_display("A= 40, B= 0", 11);
+    cob_display("\n", 1);
+    {
+        CobNum cob_value_16 = cob_num_parse("2", 1);
+        cob_value_16 = cob_num_multiply(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_16);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_value_16, 0);
+    }
+    cob_display("MULTIPLY A BY 2 GIVING B.-->", 28);
+    cob_display("\n", 1);
+    cob_display("A= ", 3);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display(" , B= ", 6);
+    cob_display_field(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("============ DIVIDE =============", 33);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_17 = cob_num_parse("81", 2);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_17, 0);
+    }
+    {
+        CobNum cob_move_18 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_move_18, 0);
+    }
+    {
+        CobNum cob_move_19 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (24), 2, 2, 0, 1, 0, ""), cob_move_19, 0);
+    }
+    cob_display("A= 80, B= 0", 11);
+    cob_display("\n", 1);
+    {
+        CobNum cob_dividend_20 = cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+        CobNum cob_divisor_20 = cob_num_parse("2", 1);
+        if (cob_divisor_20.sign == 0) {
+            cob_fail("division by zero");
+        } else {
+            CobNum cob_quotient_20 = cob_num_divide(cob_dividend_20, cob_divisor_20);
+            (void)cob_store(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""), cob_quotient_20, 0);
+            (void)cob_store(cob_field(cob_ws + (24), 2, 2, 0, 1, 0, ""), cob_num_subtract(cob_dividend_20, cob_num_multiply(cob_divisor_20, cob_load(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, "")))), 0);
+        }
+    }
+    cob_display("DIVIDE A BY 2 GIVING B REMAINDER C .-->", 39);
+    cob_display("\n", 1);
+    cob_display("A= ", 3);
+    cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+    cob_display(" , B= ", 6);
+    cob_display_field(cob_field(cob_ws + (22), 2, 2, 0, 1, 0, ""));
+    cob_display(" , C= ", 6);
+    cob_display_field(cob_field(cob_ws + (24), 2, 2, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_21 = cob_num_parse("99", 2);
+        (void)cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_move_21, 0);
+    }
+    {
+        int cob_size_23 = 0;
+        CobNum cob_value_22 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
+        cob_size_23 |= cob_store(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, "")), cob_value_22), 1);
+        if (cob_size_23) {
+            cob_display("ON SIZE ERROR -->", 17);
+            cob_display_field(cob_field(cob_ws + (20), 2, 2, 0, 1, 0, ""));
+            cob_display("\n", 1);
+        }
+    }
+    exit(EXIT_SUCCESS);
+}
+
+int main(void) {
+    cob_initialize();
+    cob_paragraph_0();
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+===== start =======
+MOVE 20 TO WRK-VALOR2 -->0000000020
+MOVE WRK-VALOR1 TO WRK-VALOR2 -->0000000010
+MOVE 70 TO WRK-VALOR1 WRK-VALOR2 -->0000000070
+MOVE WRK-TOTAL OF WRK-TOTAIS TO WRK-VALOR2. -->0000000019
+--------
+A = 1, B = 1, C = 1
+ 
+ADD B C TO A (A = B + C + A) -->03
+ 
+ADD 1 TO A B (A = A + 1; B = B + 1) -->
+A= 02 , B= 02
+ 
+ADD B C GIVING A (A = B + C) -->02
+============ SUBTRACT ============= 
+A= 99, B= 0
+SUBTRACT 30 23 FROM A GIVING B.-->
+A= 99 , B= 46
+============ MULTIPLY ============= 
+A= 40, B= 0
+MULTIPLY A BY 2 -->
+A= 80 , B= 00
+============ MULTIPLY ============= 
+A= 40, B= 0
+MULTIPLY A BY 2 GIVING B.-->
+A= 40 , B= 80
+============ DIVIDE =============
+A= 80, B= 0
+DIVIDE A BY 2 GIVING B REMAINDER C .-->
+A= 81 , B= 40 , C= 01
+ 
+ON SIZE ERROR -->99

@@ -1,0 +1,5 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+ERROR cobol::codegen::unsupported codegen_test_failure.cob:008:012 C code generation does not support this statement

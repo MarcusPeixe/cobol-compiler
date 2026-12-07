@@ -13,7 +13,7 @@ Phase-specific decisions, diagnostic codes, and test/report rules live in direct
 | Lexer, source & `COPY` | [src/lexer/AGENTS.md](src/lexer/AGENTS.md) | Fixed-format reader, `COPY` preprocessor, tokenization, lexer diagnostics |
 | Parser & AST printer | [src/parser/AGENTS.md](src/parser/AGENTS.md) | Grammar, AST, recovery, `printer.rs`, parser diagnostics |
 | Semantic analysis & layout | [src/semantic/AGENTS.md](src/semantic/AGENTS.md) | 8 + deeper checks, DISPLAY storage layout, semantic diagnostics |
-| MIPS codegen | [src/codegen/AGENTS.md](src/codegen/AGENTS.md) | MARS MIPS generation, runtime, wide arithmetic, file I/O, `prog007` |
+| Codegen (MIPS & C) | [src/codegen/AGENTS.md](src/codegen/AGENTS.md) | MARS MIPS (`mips/`) & C11 (`c/`) generation, runtimes, file I/O, `prog007` |
 | Tests & goldens | [tests/AGENTS.md](tests/AGENTS.md) | Unit tests, `insta` snapshots, `cobol-examples/` fixtures, Mars runs |
 | Typst reports | [typst-src/AGENTS.md](typst-src/AGENTS.md) | Portuguese reports, `lambda-notes` template, `typst` compilation |
 
@@ -46,7 +46,7 @@ src/preprocess/             COPY expansion (runs before the lexer)
 src/lexer/                  module root, `token/`, `scanner/`
 src/parser/                 AST (`ast.rs`), parser (`builder.rs`), errors (`errors.rs`), printer (`printer.rs`), `tests.rs`
 src/semantic/               symbol table, type system, checks, storage layout (`layout/`)
-src/codegen/                MIPS (MARS) generation (`mod`, `data`, `expr`, `stmt`, `runtime`, `indexed`, `initialize`, `inspect`, `io`, `relative`, `string`, `wide`, `tests`)
+src/codegen/                dual codegen facade (`mod.rs`), `mips/` (MARS MIPS backend), `c/` (C11 backend)
 tests/                      integration tests and `snapshots/` (`insta` goldens for all 4 phases)
 .agents/                    workspace Antigravity skills (`skills/`) and guard hooks (`hooks.json`, `hooks/`)
 misc/                       language spec, COBOL examples, and example.typ
@@ -55,7 +55,7 @@ typst-src/                  Typst report source files (except example.typ)
 cobol-examples/             professor example programs (git subtree) and `{phase}_test_*.cob` test fixtures
 ```
 
-Pipeline: `source file -> fixed-format reader -> COPY preprocessor -> lexer -> parser -> semantic analysis -> MIPS codegen`.
+Pipeline: `source file -> fixed-format reader -> COPY preprocessor -> lexer -> parser -> semantic analysis -> codegen (MIPS or C)`.
 
 ## Cross-Cutting Conventions
 
@@ -71,7 +71,7 @@ Pipeline: `source file -> fixed-format reader -> COPY preprocessor -> lexer -> p
 - `cobol-compiler lex <file> [-I dir]... [--debug-lines]` — prints `file:LLL:CCC  TOKEN` (3-digit zero-padded, two spaces); no `--format` option. Diagnostics go to stderr; non-zero exit on error.
 - `cobol-compiler parse <file> [-I dir]... [--debug-lines]` — prints the complete AST (`src/parser/printer.rs`); diagnostics to stderr.
 - `cobol-compiler analyze <file> [-I dir]... [--debug-lines]` — prints AST, `SYMBOL TABLE:`, `STORAGE LAYOUT:`, and `DIAGNOSTICS:` (rendered diagnostics to stderr); non-zero exit on semantic errors.
-- `cobol-compiler compile <file> [-I dir]... [--debug-lines] [-o <FILE>] [--run]` — writes MARS MIPS assembly to stdout or `-o`, or runs with `Mars nc` (`--run`); non-zero exit on error.
+- `cobol-compiler compile <file> [-I dir]... [--debug-lines] [--target mips|c] [-o <FILE>] [--run]` — writes MARS MIPS assembly (default) or standalone C11 (`--target c`) to stdout or `-o`, or compiles/runs (`Mars nc` for `mips`, `cc` + execute for `c`); non-zero exit on error.
 
 ## Gotchas
 

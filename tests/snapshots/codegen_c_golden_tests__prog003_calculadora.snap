@@ -1,0 +1,193 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[44];
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    (void)cob_store(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, ""), cob_num_parse("0", 1), 0);
+    (void)cob_store(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, ""), cob_num_parse("0", 1), 0);
+    (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (26), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (26), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (29), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (29), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (30), 14, 12, 2, 2, 1, "-ZZZZZZZZZ9.99"), cob_num_integer(0), 0);
+}
+
+static void cob_paragraph_0(void);
+static void cob_paragraph_1(void);
+static void cob_paragraph_2(void);
+static void cob_paragraph_3(void);
+
+static void cob_paragraph_0(void) {
+    while (!((cob_num_compare(cob_load(cob_field(cob_ws + (29), 1, 1, 0, 1, 0, "")), cob_num_parse("2", 1)) == 0))) {
+        cob_paragraph_1();
+    }
+    exit(EXIT_SUCCESS);
+}
+
+static void cob_paragraph_1(void) {
+    cob_display("============ CALCULADORA ============= ", 39);
+    cob_display("\n", 1);
+    cob_display("1-. USAR CALCULADORA, 2-. SAIR", 30);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (29), 1, 1, 0, 1, 0, ""));
+    if ((cob_num_compare(cob_load(cob_field(cob_ws + (29), 1, 1, 0, 1, 0, "")), cob_num_parse("1", 1)) == 0)) {
+        cob_paragraph_2();
+        cob_paragraph_3();
+    }
+}
+
+static void cob_paragraph_2(void) {
+    cob_display("OPERACAO: ", 10);
+    cob_display("\n", 1);
+    cob_display("(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao", 48);
+    cob_display("\n", 1);
+    cob_display("(P)otencia", 10);
+    cob_display("\n", 1);
+    cob_display("==>", 3);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, ""));
+    cob_display("VALOR 1:", 8);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, ""));
+    cob_display("VALOR 2:", 8);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, ""));
+}
+
+static void cob_paragraph_3(void) {
+    {
+        CobText cob_text_0 = cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, ""));
+        unsigned char *cob_copy_0 = cob_copy_text(cob_text_0);
+        cob_text_0 = cob_text(cob_copy_0, cob_text_0.length);
+        cob_move_upper(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, ""), cob_text_0);
+        free(cob_copy_0);
+    }
+    if (((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("S", 1)) == 0) || (cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("s", 1)) == 0))) {
+        {
+            CobNum cob_value_1 = cob_num_add(cob_num_integer(0), cob_load(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, "")));
+            cob_value_1 = cob_num_add(cob_value_1, cob_load(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, "")));
+            (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_value_1, 0);
+        }
+    } else {
+        if ((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("U", 1)) == 0)) {
+            {
+                CobNum cob_value_2 = cob_num_add(cob_num_integer(0), cob_load(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, "")));
+                cob_value_2 = cob_num_subtract(cob_load(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, "")), cob_value_2);
+                (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_value_2, 0);
+            }
+        } else {
+            if ((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("M", 1)) == 0)) {
+                {
+                    CobNum cob_value_3 = cob_load(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, ""));
+                    cob_value_3 = cob_num_multiply(cob_load(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, "")), cob_value_3);
+                    (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_value_3, 0);
+                }
+            } else {
+                if ((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("D", 1)) == 0)) {
+                    {
+                        CobNum cob_dividend_4 = cob_load(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, ""));
+                        CobNum cob_divisor_4 = cob_load(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, ""));
+                        if (cob_divisor_4.sign == 0) {
+                            cob_fail("division by zero");
+                        } else {
+                            CobNum cob_quotient_4 = cob_num_divide(cob_dividend_4, cob_divisor_4);
+                            (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_quotient_4, 0);
+                            (void)cob_store(cob_field(cob_ws + (26), 2, 2, 0, 1, 0, ""), cob_num_subtract(cob_dividend_4, cob_num_multiply(cob_divisor_4, cob_load(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, "")))), 0);
+                        }
+                    }
+                } else {
+                    if ((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("P", 1)) == 0)) {
+                        (void)cob_store(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""), cob_num_power(cob_load(cob_field(cob_ws + (0), 7, 7, 2, 1, 1, "")), cob_load(cob_field(cob_ws + (7), 7, 7, 2, 1, 1, "")), 2), 0);
+                    } else {
+                        cob_display("OPCAO INVALIDA", 14);
+                        cob_display("\n", 1);
+                    }
+                }
+            }
+        }
+    }
+    if ((((((cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("S", 1)) == 0) || (cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("U", 1)) == 0)) || (cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("M", 1)) == 0)) || (cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("D", 1)) == 0)) || (cob_text_compare(cob_field_text(cob_field(cob_ws + (28), 1, 0, 0, 0, 0, "")), cob_text("P", 1)) == 0))) {
+        {
+            CobNum cob_move_5 = cob_load(cob_field(cob_ws + (14), 12, 12, 2, 1, 1, ""));
+            (void)cob_store(cob_field(cob_ws + (30), 14, 12, 2, 2, 1, "-ZZZZZZZZZ9.99"), cob_move_5, 0);
+        }
+        cob_display("Resultado: ", 11);
+        cob_display_field(cob_field(cob_ws + (30), 14, 12, 2, 2, 1, "-ZZZZZZZZZ9.99"));
+        cob_display("\n", 1);
+    }
+}
+
+int main(void) {
+    cob_initialize();
+    cob_paragraph_0();
+    cob_paragraph_1();
+    cob_paragraph_2();
+    cob_paragraph_3();
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado:           3.75
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado:           1.25
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado: -         2.50
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado:           2.50
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado:           1.41
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR
+OPERACAO: 
+(S)oma, s(U)btracao, (M)ultiplicacao e (D)ivisao
+(P)otencia
+==>
+VALOR 1:
+VALOR 2:
+Resultado:           0.50
+============ CALCULADORA ============= 
+1-. USAR CALCULADORA, 2-. SAIR

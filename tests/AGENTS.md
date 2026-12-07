@@ -10,6 +10,7 @@ Scoped testing conventions for unit tests and `insta` golden integration tests. 
   - `tests/parser_golden_tests.rs` snapshots the complete AST (`src/parser/printer.rs`). Parser goldens normally fail when parser errors occur; only fixtures intentionally testing unsupported syntax or parse errors (`parser_test_unsupported_recovery.cob`, `parser_test_failure.cob`) allow and snapshot diagnostics via `test_parser_golden_with_errors`.
   - `tests/semantic_golden_tests.rs` snapshots the complete AST, `SYMBOL TABLE:`, `STORAGE LAYOUT:`, and `DIAGNOSTICS:` across 18 programs (11 `semantic_test_*.cob` including `semantic_test_failure.cob`, plus `prog001`–`prog007`).
   - `tests/codegen_golden_tests.rs` snapshots generated MIPS assembly (`tests/snapshots/codegen_golden_tests__*.snap`), error output for `codegen_test_failure.cob`, and runs end-to-end `run_*` tests under `Mars nc` (silently skipping when `Mars` is not on `PATH`).
+  - `tests/codegen_c_golden_tests.rs` tests `--target c`: compiles `src/codegen/c/runtime.c` once per run (`OnceLock` -> `cobol_runtime.o`), snapshots runtime-stripped C program bodies via `codegen::c::strip_runtime` + stdout/file outputs (`tests/snapshots/codegen_c_golden_tests__*.snap`), verifies standalone C11 compilation (`-std=c11 -pedantic-errors -Wall -Wextra -Werror`) on `prog001`, and exercises `--target c --run`.
 
 ## Test Fixtures & Output Design
 

@@ -1,0 +1,30 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[1];
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+}
+
+static void cob_paragraph_0(void);
+
+static void cob_paragraph_0(void) {
+    cob_display("Hello world", 11);
+    cob_display("\n", 1);
+    cob_display("Enio Basso - 2", 14);
+    cob_display("\n", 1);
+    exit(EXIT_SUCCESS);
+}
+
+int main(void) {
+    cob_initialize();
+    cob_paragraph_0();
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+Hello world
+Enio Basso - 2
