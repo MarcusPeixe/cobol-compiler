@@ -219,3 +219,32 @@ fn empty_input() {
     assert!(t.is_empty());
     assert!(d.is_empty());
 }
+
+#[test]
+fn inline_comment_after_code_and_full_line_are_stripped() {
+    let src =
+        "       *> standalone inline comment with çãá\n           DISPLAY 'HI'. *> trailing çãá\n";
+    let (_, all_diags, _, text) = read_with(src, ReaderOptions::default());
+    assert!(
+        all_diags.is_empty(),
+        "unexpected diagnostics: {all_diags:?}"
+    );
+    assert_eq!(text.text, "    DISPLAY 'HI'. \n");
+}
+
+#[test]
+fn inline_comment_marker_inside_string_is_preserved() {
+    let (t, d) = read("           DISPLAY 'A *> B'. *> comment\n");
+    assert!(d.is_empty());
+    assert_eq!(t.trim_end(), "    DISPLAY 'A *> B'.");
+}
+
+#[test]
+fn special_names_is_accepted_in_area_a() {
+    let src = "       ENVIRONMENT DIVISION.\n       CONFIGURATION SECTION.\n       SPECIAL-NAMES.\n           DECIMAL-POINT IS COMMA.\n";
+    let (_, all_diags, _, _) = read_with(src, ReaderOptions::default());
+    assert!(
+        all_diags.is_empty(),
+        "unexpected diagnostics: {all_diags:?}"
+    );
+}

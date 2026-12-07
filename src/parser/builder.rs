@@ -449,8 +449,45 @@ impl Parser {
             span,
             source_computer: None,
             object_computer: None,
+            special_names: None,
         };
-        while self.is_identifier_at("SOURCE-COMPUTER") || self.is_identifier_at("OBJECT-COMPUTER") {
+        while self.is_identifier_at("SOURCE-COMPUTER")
+            || self.is_identifier_at("OBJECT-COMPUTER")
+            || self.is_identifier_at("SPECIAL-NAMES")
+        {
+            if self.is_identifier_at("SPECIAL-NAMES") {
+                let clause_span = self.current_token()?.span;
+                self.advance();
+                self.expect_period().ok()?;
+                let mut clauses = Vec::new();
+                let mut tokens = Vec::new();
+                while self.current_token().is_some_and(|token| {
+                    !matches!(token.kind, TokenKind::Period)
+                        && !self.is_identifier_at("SOURCE-COMPUTER")
+                        && !self.is_identifier_at("OBJECT-COMPUTER")
+                        && !self.is_identifier_at("SPECIAL-NAMES")
+                        && !self.is_identifier_at("INPUT-OUTPUT")
+                        && !self.is_keyword_at(Keyword::Data)
+                        && !self.is_keyword_at(Keyword::Procedure)
+                }) {
+                    let token = self.current_token()?.clone();
+                    clauses.push(token.kind.to_string());
+                    tokens.push(token);
+                    self.advance();
+                }
+                if self
+                    .current_token()
+                    .is_some_and(|token| matches!(token.kind, TokenKind::Period))
+                {
+                    self.advance();
+                }
+                section.special_names = Some(SpecialNames {
+                    span: clause_span,
+                    decimal_point_is_comma: has_decimal_point_is_comma(&tokens),
+                    clauses,
+                });
+                continue;
+            }
             let source = self.is_identifier_at("SOURCE-COMPUTER");
             let clause_span = self.current_token()?.span;
             self.advance();
@@ -467,6 +504,7 @@ impl Parser {
                 !matches!(token.kind, TokenKind::Period)
                     && !self.is_identifier_at("SOURCE-COMPUTER")
                     && !self.is_identifier_at("OBJECT-COMPUTER")
+                    && !self.is_identifier_at("SPECIAL-NAMES")
                     && !self.is_identifier_at("INPUT-OUTPUT")
                     && !self.is_keyword_at(Keyword::Data)
                     && !self.is_keyword_at(Keyword::Procedure)
@@ -543,7 +581,15 @@ impl Parser {
                 entry.assign_to = self.parse_primary_expression().ok();
             } else if self.consume_identifier_matching("ORGANIZATION") {
                 self.consume_identifier_matching("IS");
-                entry.organization = self.consume_identifier().map(|(word, _)| word);
+                if let Some((word, _)) = self.consume_identifier() {
+                    if word == "LINE" && self.consume_identifier_matching("SEQUENTIAL") {
+                        entry.organization = Some("LINE SEQUENTIAL".to_string());
+                    } else if word == "RECORD" && self.consume_identifier_matching("SEQUENTIAL") {
+                        entry.organization = Some("SEQUENTIAL".to_string());
+                    } else {
+                        entry.organization = Some(word);
+                    }
+                }
             } else if self.consume_identifier_matching("ACCESS") {
                 self.consume_identifier_matching("MODE");
                 self.consume_identifier_matching("IS");
@@ -907,6 +953,7 @@ impl Parser {
         self.expect_keyword(Keyword::Division).ok()?;
         self.expect_period().ok()?;
 
+        let statements = self.parse_procedure_statements();
         let mut paragraphs = Vec::new();
         let mut sections = Vec::new();
         loop {
@@ -914,6 +961,7 @@ impl Parser {
                 let (name, section_span) = self.consume_identifier()?;
                 self.expect_keyword(Keyword::Section).ok()?;
                 self.expect_period().ok()?;
+                let section_statements = self.parse_procedure_statements();
                 let mut section_paragraphs = Vec::new();
                 while !self.is_procedure_section_start() {
                     if let Some(para) = self.try_parse_paragraph() {
@@ -926,6 +974,7 @@ impl Parser {
                 sections.push(ProcedureSection {
                     span: section_span,
                     name,
+                    statements: section_statements,
                     paragraphs: section_paragraphs,
                 });
             } else if let Some(para) = self.try_parse_paragraph() {
@@ -937,6 +986,7 @@ impl Parser {
 
         Some(ProcedureDivision {
             span: div_start,
+            statements,
             paragraphs,
             sections,
         })
@@ -950,6 +1000,16 @@ impl Parser {
         let (name, span) = self.consume_identifier()?;
         self.expect_period().ok()?;
 
+        let statements = self.parse_procedure_statements();
+
+        Some(Paragraph {
+            span,
+            name,
+            statements,
+        })
+    }
+
+    fn parse_procedure_statements(&mut self) -> Vec<Statement> {
         let mut statements = Vec::new();
         loop {
             if self.is_paragraph_start()
@@ -974,12 +1034,7 @@ impl Parser {
                 break;
             }
         }
-
-        Some(Paragraph {
-            span,
-            name,
-            statements,
-        })
+        statements
     }
 
     fn try_parse_statement(&mut self) -> Result<Option<Statement>, ParseError> {
@@ -1075,6 +1130,7 @@ impl Parser {
             || self.is_keyword_at(Keyword::Else)
             || self.at_clause_boundary()
             || self.is_paragraph_start()
+            || self.is_procedure_section_start()
             || self.is_keyword_at(Keyword::Procedure)
             || self.is_end_program_start()
     }
@@ -2346,31 +2402,9 @@ impl Parser {
 
     /// Parses the relation of `START ... KEY`; plain `KEY name` means equality.
     fn parse_start_relation(&mut self) -> BinaryOperator {
-        if let Some((op, _)) = self.consume_relational_operator() {
-            return op;
-        }
-        let negated = self.consume_identifier_matching("NOT");
-        let base = if self.consume_identifier_matching("EQUAL") {
-            BinaryOperator::Equal
-        } else if self.consume_identifier_matching("GREATER") {
-            BinaryOperator::GreaterThan
-        } else if self.consume_identifier_matching("LESS") {
-            BinaryOperator::LessThan
-        } else {
-            return BinaryOperator::Equal;
-        };
-        self.consume_identifier_matching("THAN");
-        let or_equal =
-            self.consume_identifier_matching("OR") && self.consume_identifier_matching("EQUAL");
-        self.consume_identifier_matching("TO");
-        match (base, negated, or_equal) {
-            (BinaryOperator::Equal, true, _) => BinaryOperator::NotEqual,
-            (BinaryOperator::GreaterThan, true, _) => BinaryOperator::LessThanOrEqual,
-            (BinaryOperator::LessThan, true, _) => BinaryOperator::GreaterThanOrEqual,
-            (BinaryOperator::GreaterThan, false, true) => BinaryOperator::GreaterThanOrEqual,
-            (BinaryOperator::LessThan, false, true) => BinaryOperator::LessThanOrEqual,
-            (base, _, _) => base,
-        }
+        self.consume_relational_operator()
+            .map(|(op, _)| op)
+            .unwrap_or(BinaryOperator::Equal)
     }
 
     fn parse_stop_run_statement(&mut self) -> Result<Statement, ParseError> {
@@ -2752,22 +2786,91 @@ impl Parser {
     }
 
     fn consume_relational_operator(&mut self) -> Option<(BinaryOperator, Span)> {
-        if let Some(token) = self.current_token() {
-            let op = match token.kind {
-                TokenKind::Eq => Some((BinaryOperator::Equal, token.span)),
-                TokenKind::Lt => Some((BinaryOperator::LessThan, token.span)),
-                TokenKind::Gt => Some((BinaryOperator::GreaterThan, token.span)),
-                TokenKind::LtEq => Some((BinaryOperator::LessThanOrEqual, token.span)),
-                TokenKind::GtEq => Some((BinaryOperator::GreaterThanOrEqual, token.span)),
-                _ => None,
-            };
-            if op.is_some() {
+        let start = self.pos;
+        let first_span = self.current_token()?.span;
+        self.consume_identifier_matching("IS");
+        let negated = self.consume_identifier_matching("NOT");
+
+        let core = match self.current_token().map(|token| &token.kind) {
+            Some(TokenKind::Eq) => {
                 self.advance();
+                Some(BinaryOperator::Equal)
             }
-            op
+            Some(TokenKind::Lt) => {
+                self.advance();
+                Some(BinaryOperator::LessThan)
+            }
+            Some(TokenKind::Gt) => {
+                self.advance();
+                Some(BinaryOperator::GreaterThan)
+            }
+            Some(TokenKind::LtEq) => {
+                self.advance();
+                Some(BinaryOperator::LessThanOrEqual)
+            }
+            Some(TokenKind::GtEq) => {
+                self.advance();
+                Some(BinaryOperator::GreaterThanOrEqual)
+            }
+            Some(TokenKind::Identifier(id)) if id == "EQUAL" => {
+                self.advance();
+                self.consume_identifier_matching("TO");
+                Some(BinaryOperator::Equal)
+            }
+            Some(TokenKind::Identifier(id)) if id == "GREATER" => {
+                self.advance();
+                self.consume_identifier_matching("THAN");
+                if self.is_identifier_at("OR")
+                    && self.tokens.get(self.pos + 1).is_some_and(
+                        |t| matches!(&t.kind, TokenKind::Identifier(id) if id == "EQUAL"),
+                    )
+                {
+                    self.advance();
+                    self.advance();
+                    self.consume_identifier_matching("TO");
+                    Some(BinaryOperator::GreaterThanOrEqual)
+                } else {
+                    Some(BinaryOperator::GreaterThan)
+                }
+            }
+            Some(TokenKind::Identifier(id)) if id == "LESS" => {
+                self.advance();
+                self.consume_identifier_matching("THAN");
+                if self.is_identifier_at("OR")
+                    && self.tokens.get(self.pos + 1).is_some_and(
+                        |t| matches!(&t.kind, TokenKind::Identifier(id) if id == "EQUAL"),
+                    )
+                {
+                    self.advance();
+                    self.advance();
+                    self.consume_identifier_matching("TO");
+                    Some(BinaryOperator::LessThanOrEqual)
+                } else {
+                    Some(BinaryOperator::LessThan)
+                }
+            }
+            _ => None,
+        };
+
+        let Some(base) = core else {
+            self.pos = start;
+            return None;
+        };
+
+        let op = if negated {
+            match base {
+                BinaryOperator::Equal => BinaryOperator::NotEqual,
+                BinaryOperator::NotEqual => BinaryOperator::Equal,
+                BinaryOperator::LessThan => BinaryOperator::GreaterThanOrEqual,
+                BinaryOperator::LessThanOrEqual => BinaryOperator::GreaterThan,
+                BinaryOperator::GreaterThan => BinaryOperator::LessThanOrEqual,
+                BinaryOperator::GreaterThanOrEqual => BinaryOperator::LessThan,
+                other => other,
+            }
         } else {
-            None
-        }
+            base
+        };
+        Some((op, first_span))
     }
 
     fn consume_unary_operator(&mut self) -> Option<Token> {
@@ -2899,6 +3002,29 @@ fn expression_reference_name(expression: &Expression) -> String {
         },
         _ => "<expression>".to_string(),
     }
+}
+
+fn has_decimal_point_is_comma(tokens: &[Token]) -> bool {
+    let mut i = 0;
+    while i < tokens.len() {
+        if matches!(&tokens[i].kind, TokenKind::Identifier(id) if id == "DECIMAL-POINT") {
+            let mut next = i + 1;
+            if tokens
+                .get(next)
+                .is_some_and(|t| matches!(&t.kind, TokenKind::Identifier(id) if id == "IS"))
+            {
+                next += 1;
+            }
+            if tokens
+                .get(next)
+                .is_some_and(|t| matches!(&t.kind, TokenKind::Identifier(id) if id == "COMMA"))
+            {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 fn last_relation(condition: &Condition) -> Option<(&Expression, BinaryOperator)> {

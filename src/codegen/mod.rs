@@ -22,7 +22,7 @@ mod wide;
 use std::collections::{HashMap, HashSet};
 
 use crate::diagnostics::Diagnostic;
-use crate::parser::{Expression, Paragraph, PerformStatement, Statement};
+use crate::parser::{Expression, PerformStatement, Statement};
 use crate::semantic::{AnalyzedProgram, StorageLayout};
 use crate::source::Span;
 
@@ -53,10 +53,10 @@ pub(crate) struct Generator<'a> {
     needs_wide_arithmetic: bool,
     edit_digits_size: usize,
     paragraphs: HashMap<String, usize>,
-    paragraph_names: Vec<String>,
-    /// Procedure sections as (first, last) paragraph numbers.
+    pub(crate) unit_labels: Vec<String>,
+    /// Procedure sections as (first, last) unit numbers.
     sections: HashMap<String, (usize, usize)>,
-    perform_ends: HashSet<String>,
+    perform_ends: HashSet<usize>,
     labels: usize,
     diagnostics: Vec<Diagnostic>,
     /// Statement-level flags for arithmetic stores.
@@ -108,29 +108,39 @@ impl<'a> Generator<'a> {
                     .collect()
             })
             .unwrap_or_default();
-        let mut paragraph_names = Vec::new();
+        let mut unit_labels = Vec::new();
         let mut sections = HashMap::new();
         if let Some(procedure) = &analyzed.program.procedure_division {
-            for (number, paragraph) in procedure.paragraphs.iter().enumerate() {
-                paragraph_names.push(paragraph.name.to_ascii_uppercase());
-                paragraphs
-                    .entry(paragraph.name.to_ascii_uppercase())
-                    .or_insert(number);
-            }
-            let number_of = |paragraph: &Paragraph| {
-                procedure
-                    .paragraphs
-                    .iter()
-                    .position(|candidate| candidate.span == paragraph.span)
-            };
-            for section in &procedure.sections {
-                let first = section.paragraphs.first().and_then(number_of);
-                let last = section.paragraphs.last().and_then(number_of);
-                if let (Some(first), Some(last)) = (first, last) {
-                    sections
-                        .entry(section.name.to_ascii_uppercase())
-                        .or_insert((first, last));
+            for paragraph in &procedure.paragraphs {
+                if procedure.sections.iter().any(|section| {
+                    section
+                        .paragraphs
+                        .iter()
+                        .any(|member| member.span == paragraph.span)
+                }) {
+                    continue;
                 }
+                let number = unit_labels.len();
+                let name = paragraph.name.to_ascii_uppercase();
+                unit_labels.push(para_label(number, &name));
+                paragraphs.entry(name).or_insert(number);
+            }
+            for section in &procedure.sections {
+                let first = unit_labels.len();
+                if !section.statements.is_empty() || section.paragraphs.is_empty() {
+                    let number = unit_labels.len();
+                    unit_labels.push(sec_label(number, &section.name.to_ascii_uppercase()));
+                }
+                for paragraph in &section.paragraphs {
+                    let number = unit_labels.len();
+                    let name = paragraph.name.to_ascii_uppercase();
+                    unit_labels.push(para_label(number, &name));
+                    paragraphs.entry(name).or_insert(number);
+                }
+                let last = unit_labels.len() - 1;
+                sections
+                    .entry(section.name.to_ascii_uppercase())
+                    .or_insert((first, last));
             }
         }
         Generator {
@@ -150,7 +160,7 @@ impl<'a> Generator<'a> {
             needs_wide_arithmetic: false,
             edit_digits_size: 32,
             paragraphs,
-            paragraph_names,
+            unit_labels,
             sections,
             perform_ends: HashSet::new(),
             labels: 0,
@@ -165,28 +175,53 @@ impl<'a> Generator<'a> {
         self.emit_raw("    .text\n    .globl main\nmain:\n");
         if let Some(procedure) = &analyzed.program.procedure_division {
             let mut ends = HashSet::new();
+            collect_perform_ends(&procedure.statements, &mut ends);
+            for section in &procedure.sections {
+                collect_perform_ends(&section.statements, &mut ends);
+            }
             for paragraph in &procedure.paragraphs {
                 collect_perform_ends(&paragraph.statements, &mut ends);
             }
             self.perform_ends = ends
                 .iter()
                 .filter_map(|name| self.procedure_range(name))
-                .map(|(_, last)| self.paragraph_names[last].clone())
+                .map(|(_, last)| last)
                 .collect();
+
+            self.statements(&procedure.statements);
+            let mut unit_number = 0;
             for paragraph in &procedure.paragraphs {
-                self.paragraph(paragraph);
+                if procedure.sections.iter().any(|section| {
+                    section
+                        .paragraphs
+                        .iter()
+                        .any(|member| member.span == paragraph.span)
+                }) {
+                    continue;
+                }
+                self.emit_unit(unit_number, &paragraph.statements);
+                unit_number += 1;
+            }
+            for section in &procedure.sections {
+                if !section.statements.is_empty() || section.paragraphs.is_empty() {
+                    self.emit_unit(unit_number, &section.statements);
+                    unit_number += 1;
+                }
+                for paragraph in &section.paragraphs {
+                    self.emit_unit(unit_number, &paragraph.statements);
+                    unit_number += 1;
+                }
             }
         }
         self.emit("li $v0, 10");
         self.emit("syscall");
     }
 
-    fn paragraph(&mut self, paragraph: &Paragraph) {
-        let name = paragraph.name.to_ascii_uppercase();
-        let number = self.paragraphs[&name];
-        self.label(&para_label(number, &name));
-        self.statements(&paragraph.statements);
-        if self.perform_ends.contains(&name) {
+    fn emit_unit(&mut self, number: usize, statements: &[Statement]) {
+        let label = self.unit_labels[number].clone();
+        self.label(&label);
+        self.statements(statements);
+        if self.perform_ends.contains(&number) {
             let skip = self.new_label("pend");
             self.emit("lw $t0, perf_sp");
             self.emit(format!("beqz $t0, {skip}"));
@@ -354,10 +389,7 @@ impl<'a> Generator<'a> {
         self.emit("sw $t2, 4($t1)");
         self.emit("addiu $t0, $t0, 8");
         self.emit("sw $t0, perf_sp");
-        self.emit(format!(
-            "j {}",
-            para_label(first_number, &self.paragraph_names[first_number])
-        ));
+        self.emit(format!("j {}", self.unit_labels[first_number]));
         self.label(&resume);
     }
 
@@ -380,6 +412,10 @@ fn sanitize(name: &str) -> String {
 
 fn para_label(number: usize, name: &str) -> String {
     format!("para_{number}_{}", sanitize(name))
+}
+
+fn sec_label(number: usize, name: &str) -> String {
+    format!("sec_{number}_{}", sanitize(name))
 }
 
 fn index_label(name: &str) -> String {

@@ -7,7 +7,7 @@ Note: `src/source/` and `src/preprocess/` are sibling directories at the same de
 ## Lexer and Source Handling
 
 - Fixed format only (no free format). Columns 1-6 and 73+ are ignored, column 7 is the indicator.
-- Comment lines (`*`, `/`) are dropped. `D` lines are skipped unless `--debug-lines` is given. Continuation lines (`-`) are joined for string literals (the previous line is padded to column 72) and for words split across lines (no quote after the `-`: the text glues directly onto the previous line, e.g. `T` + `-AB-X` becomes `TAB-X`).
+- Comment lines (`*`, `/`) are dropped, and COBOL 2002 `*>` inline comments are stripped to end of line outside string literals in both `read_fixed_format` and `Scanner::run`. `D` lines are skipped unless `--debug-lines` is given. Continuation lines (`-`) are joined for string literals (the previous line is padded to column 72) and for words split across lines (no quote after the `-`: the text glues directly onto the previous line, e.g. `T` + `-AB-X` becomes `TAB-X`).
 - Case-insensitive: keywords and identifiers are uppercased in tokens. The original text stays available through the span.
 - Only the 14 keywords from spec section 2.2 are reserved. Everything else (`PROGRAM-ID`, `VALUE`, `TO`, `AND`, `END-IF`...) is an identifier. The parser decides what they mean. `PIC` and `PICTURE` are special-cased.
 - Identifiers: 1-30 characters of A-Z, 0-9 and `-`, not ending with a hyphen. Longer or hyphen-terminated words are errors.
@@ -17,7 +17,7 @@ Note: `src/source/` and `src/preprocess/` are sibling directories at the same de
 - A `.` followed by a non-digit is a period token, so `1.` lexes as `1` then `.`. A `.` inside digits (`45.67`) is a decimal point.
 - After `PIC`/`PICTURE` (and an optional `IS`, emitted as an identifier) the lexer emits one `PictureString` token, such as `S9(3)V99`. A trailing `.` is not part of it.
 - Symbols: `. , ; : ( ) + - * / ** = < > <= >=` (`:` is used by reference modification).
-- Tokens carry no Area A / Area B information. The fixed-format reader warns about misplaced lines (`cobol::source::area_misplacement`): division, section and paragraph headers, `END PROGRAM`, and level `01`/`77` entries belong in Area A; other lines belong in Area B. Levels `02`–`49`, `66` and `88` may start in either area. These are warnings only.
+- Tokens carry no Area A / Area B information. The fixed-format reader warns about misplaced lines (`cobol::source::area_misplacement`): division, section and paragraph headers, `SPECIAL-NAMES.`, `END PROGRAM`, and level `01`/`77` entries belong in Area A; other lines belong in Area B. Levels `02`–`49`, `66` and `88` may start in either area. These are warnings only.
 - There is no end-of-file token.
 
 ## `COPY` Preprocessor

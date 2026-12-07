@@ -5,11 +5,11 @@ Volatile project state. Rules and decisions are in [AGENTS.md](AGENTS.md); updat
 | Phase | Status |
 | --- | --- |
 | 1. Lexer (with fixed-format reader and `COPY` preprocessor) | Done (unit tests, Area A/B warnings, 8 `insta` golden tests over the 7 examples and `lexer_test_failure.cob`) |
-| 2. Parser | Done (28 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
-| 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 18 golden tests via `insta` snapshots) |
-| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); `compile` CLI; 73 codegen tests: asm goldens, error snapshot, and Mars end-to-end runs) |
+| 2. Parser | Done (29 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
+| 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 19 golden tests via `insta` snapshots) |
+| 4. Code generation | Done for the spec and examples (MIPS for MARS; `prog001`–`prog007` compile and run (`prog007` from an empty directory, across two runs); `compile` CLI; 77 codegen tests: asm goldens, error snapshot, and Mars end-to-end runs) |
 
-Test totals: 144 library unit tests, 8 lexer golden, 28 parser golden, 18 semantic golden, 73 codegen (`cargo test`).
+Test totals: 154 library unit tests, 8 lexer golden, 29 parser golden, 19 semantic golden, 77 codegen (`cargo test`).
 
 ## Deliverables
 

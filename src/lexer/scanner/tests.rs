@@ -618,3 +618,17 @@ fn end_to_end_data_division_entry() {
         ]
     );
 }
+
+#[test]
+fn inline_comment_is_skipped_by_scanner() {
+    assert_eq!(
+        kinds("DISPLAY 'A' *> comentário çã\nSTOP RUN."),
+        [
+            T::Keyword(K::Display),
+            string("A"),
+            T::Keyword(K::Stop),
+            T::Keyword(K::Run),
+            T::Period,
+        ]
+    );
+}

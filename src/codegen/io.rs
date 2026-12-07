@@ -108,7 +108,11 @@ impl Generator<'_> {
                         .access_mode
                         .as_deref()
                         .is_none_or(|mode| mode.eq_ignore_ascii_case("SEQUENTIAL"));
-                if !organization.eq_ignore_ascii_case("SEQUENTIAL") && !relative_sequential {
+                let line_sequential = organization.eq_ignore_ascii_case("LINE SEQUENTIAL");
+                if !organization.eq_ignore_ascii_case("SEQUENTIAL")
+                    && !relative_sequential
+                    && !line_sequential
+                {
                     self.unsupported(*span, "OPEN of a non-sequential file");
                     continue;
                 }
@@ -296,6 +300,16 @@ impl Generator<'_> {
         self.emit("syscall");
         self.emit(format!("li $t0, {size}"));
         self.emit(format!("bne $v0, $t0, {failed}"));
+        if self.is_line_sequential(&file) && node.advancing.is_none() {
+            let nl = self.literal(b"\n");
+            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit(format!("la $a1, {nl}"));
+            self.emit("li $a2, 1");
+            self.emit("li $v0, 15");
+            self.emit("syscall");
+            self.emit("li $t0, 1");
+            self.emit(format!("bne $v0, $t0, {failed}"));
+        }
         if let Some(advancing) = &node.advancing
             && advancing.before
             && let Some((count, byte)) = &advancing_state
@@ -385,7 +399,11 @@ impl Generator<'_> {
             && control
                 .and_then(|control| control.access_mode.as_deref())
                 .is_none_or(|mode| mode.eq_ignore_ascii_case("SEQUENTIAL"));
-        if !organization.eq_ignore_ascii_case("SEQUENTIAL") && !relative_sequential {
+        let line_sequential = organization.eq_ignore_ascii_case("LINE SEQUENTIAL");
+        if !organization.eq_ignore_ascii_case("SEQUENTIAL")
+            && !relative_sequential
+            && !line_sequential
+        {
             self.unsupported(node.span, "READ of a non-sequential file");
             return;
         }
@@ -404,15 +422,56 @@ impl Generator<'_> {
         self.emit(format!("lw $t0, file_mode_{number}"));
         self.emit("li $t1, 1");
         self.emit(format!("bne $t0, $t1, {bad_mode}"));
-        self.emit(format!("lw $a0, file_fd_{number}"));
-        self.emit(format!("la $a1, file_buf_{number}"));
-        self.emit(format!("li $a2, {size}"));
-        self.emit("li $v0, 14");
-        self.emit("syscall");
-        self.emit(format!("bltz $v0, {failed}"));
-        self.emit(format!("beqz $v0, {at_end}"));
-        self.emit(format!("li $t0, {size}"));
-        self.emit(format!("bne $v0, $t0, {partial}"));
+        if line_sequential {
+            let read_loop = self.new_label("line_read_loop");
+            let pad_loop = self.new_label("line_pad_loop");
+            let read_body = self.new_label("line_read_body");
+            let check_eof = self.new_label("line_check_eof");
+            self.emit(format!("la $t5, file_buf_{number}"));
+            self.emit("li $t6, 0");
+            self.emit("li $t7, 0");
+            self.label(&read_loop);
+            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit("la $a1, tmp_buf");
+            self.emit("li $a2, 1");
+            self.emit("li $v0, 14");
+            self.emit("syscall");
+            self.emit(format!("bltz $v0, {failed}"));
+            self.emit(format!("beqz $v0, {check_eof}"));
+            self.emit("li $t7, 1");
+            self.emit("lbu $t0, tmp_buf");
+            self.emit("li $t1, 10");
+            self.emit(format!("beq $t0, $t1, {pad_loop}"));
+            self.emit("li $t1, 13");
+            self.emit(format!("beq $t0, $t1, {read_loop}"));
+            self.emit(format!("li $t1, {size}"));
+            self.emit(format!("bge $t6, $t1, {read_loop}"));
+            self.emit("sb $t0, 0($t5)");
+            self.emit("addiu $t5, $t5, 1");
+            self.emit("addiu $t6, $t6, 1");
+            self.emit(format!("j {read_loop}"));
+            self.label(&check_eof);
+            self.emit(format!("beqz $t7, {at_end}"));
+            self.label(&pad_loop);
+            self.emit(format!("li $t1, {size}"));
+            self.emit(format!("bge $t6, $t1, {read_body}"));
+            self.emit("li $t0, 32");
+            self.emit("sb $t0, 0($t5)");
+            self.emit("addiu $t5, $t5, 1");
+            self.emit("addiu $t6, $t6, 1");
+            self.emit(format!("j {pad_loop}"));
+            self.label(&read_body);
+        } else {
+            self.emit(format!("lw $a0, file_fd_{number}"));
+            self.emit(format!("la $a1, file_buf_{number}"));
+            self.emit(format!("li $a2, {size}"));
+            self.emit("li $v0, 14");
+            self.emit("syscall");
+            self.emit(format!("bltz $v0, {failed}"));
+            self.emit(format!("beqz $v0, {at_end}"));
+            self.emit(format!("li $t0, {size}"));
+            self.emit(format!("bne $v0, $t0, {partial}"));
+        }
         if let Some(into) = &node.into {
             self.move_one(&record_expr, into, node.span);
         }
@@ -443,5 +502,12 @@ impl Generator<'_> {
         self.label(&bad_mode);
         self.file_status(name, node.span, "47");
         self.label(&done);
+    }
+
+    fn is_line_sequential(&self, file_name: &str) -> bool {
+        self.file_controls
+            .get(&file_name.to_ascii_uppercase())
+            .and_then(|control| control.organization.as_deref())
+            .is_some_and(|org| org.eq_ignore_ascii_case("LINE SEQUENTIAL"))
     }
 }

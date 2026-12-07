@@ -32,6 +32,14 @@ pub struct ConfigurationSection {
     pub span: Span,
     pub source_computer: Option<ComputerDescription>,
     pub object_computer: Option<ComputerDescription>,
+    pub special_names: Option<SpecialNames>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpecialNames {
+    pub span: Span,
+    pub decimal_point_is_comma: bool,
+    pub clauses: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -137,6 +145,7 @@ pub enum Literal {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcedureDivision {
     pub span: Span,
+    pub statements: Vec<Statement>,
     pub paragraphs: Vec<Paragraph>,
     pub sections: Vec<ProcedureSection>,
 }
@@ -145,6 +154,7 @@ pub struct ProcedureDivision {
 pub struct ProcedureSection {
     pub span: Span,
     pub name: String,
+    pub statements: Vec<Statement>,
     pub paragraphs: Vec<Paragraph>,
 }
 

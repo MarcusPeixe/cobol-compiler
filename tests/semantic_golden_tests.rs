@@ -63,6 +63,11 @@ fn test_qualified_names() {
 }
 
 #[test]
+fn test_filler() {
+    test_semantic_golden("semantic_test_filler.cob");
+}
+
+#[test]
 fn test_prog001_divisoes() {
     test_semantic_golden("prog001_divisoes.cob");
 }

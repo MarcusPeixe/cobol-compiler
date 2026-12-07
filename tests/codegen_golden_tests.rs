@@ -888,6 +888,56 @@ fn run_computed_move() {
     );
 }
 
+#[test]
+fn test_direct_procedure() {
+    test_codegen_golden("codegen_test_direct_procedure.cob");
+}
+
+#[test]
+fn run_direct_procedure() {
+    let Some(output) = run_in_mars("codegen_test_direct_procedure.cob", "") else {
+        return;
+    };
+    assert_eq!(
+        output,
+        "OK-12!\nEQ-OK\nCMP-OK\nIN-SEC\nSEC-EXIT\nIN-SEC\nSEC-EXIT\n"
+    );
+}
+
+#[test]
+fn test_line_sequential() {
+    test_codegen_golden("codegen_test_line_sequential.cob");
+}
+
+#[test]
+fn run_line_sequential() {
+    let dir = std::env::temp_dir().join(format!(
+        "cobol-codegen-line-seq-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before epoch")
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).expect("cannot create test directory");
+    let output = run_in_mars_in_dir("codegen_test_line_sequential.cob", "", Some(&dir));
+    let bytes = if output.is_some() {
+        let path = dir.join("LINES.TXT");
+        let bytes = std::fs::read(&path).expect("cannot read line sequential file");
+        std::fs::remove_file(path).expect("cannot remove line sequential file");
+        Some(bytes)
+    } else {
+        None
+    };
+    std::fs::remove_dir(&dir).expect("cannot remove test directory");
+    let Some(output) = output else { return };
+    assert_eq!(output, "[ALPHA   ]\n[BETA    ]\n[GAMMA 12]\nEOF=10\n");
+    assert_eq!(
+        bytes.as_deref(),
+        Some(&b"ALPHA   \nBETA    \nGAMMA 12\n"[..])
+    );
+}
+
 fn compile(file_name: &str) -> String {
     let (assembly, diagnostics) = compile_with_diagnostics(file_name);
     assert!(

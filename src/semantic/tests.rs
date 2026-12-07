@@ -37,6 +37,7 @@ fn program(items: Vec<DataItem>, statements: Vec<Statement>) -> Program {
         }),
         procedure_division: Some(ProcedureDivision {
             span: span(),
+            statements: Vec::new(),
             paragraphs: vec![Paragraph {
                 span: span(),
                 name: "MAIN".to_string(),
@@ -484,6 +485,60 @@ fn reports_undefined_move_source_and_target() {
         diagnostics
             .iter()
             .filter(|diagnostic| diagnostic.code == "cobol::semantic::undefined_identifier")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn allows_multiple_filler_items() {
+    let mut rec = data_item("REC", "");
+    rec.picture = None;
+    let mut f1 = data_item("FILLER", "X(2)");
+    f1.level = 5;
+    let mut f2 = data_item("FILLER", "9(2)");
+    f2.level = 5;
+    rec.children = vec![f1, f2];
+    let input = program(vec![rec], Vec::new());
+    let (analyzed, diagnostics) = analyze(&input);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+    assert_eq!(analyzed.layout.working_storage_size, 4);
+}
+
+#[test]
+fn validates_direct_procedure_and_section_statements() {
+    let mut input = program(Vec::new(), Vec::new());
+    let proc = input.procedure_division.as_mut().unwrap();
+    proc.paragraphs.clear();
+    proc.statements.push(Statement::Display(DisplayStatement {
+        span: span(),
+        items: vec![DisplayItem::Expression(Expression::Identifier(
+            "MISSING-TOP".to_string(),
+            span(),
+        ))],
+        no_advancing: false,
+    }));
+    proc.sections.push(crate::parser::ProcedureSection {
+        span: span(),
+        name: "S1".to_string(),
+        statements: vec![Statement::Display(DisplayStatement {
+            span: span(),
+            items: vec![DisplayItem::Expression(Expression::Identifier(
+                "MISSING-SEC".to_string(),
+                span(),
+            ))],
+            no_advancing: false,
+        })],
+        paragraphs: Vec::new(),
+    });
+    let (_, diagnostics) = analyze(&input);
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|d| d.code == "cobol::semantic::undefined_identifier")
             .count(),
         2
     );

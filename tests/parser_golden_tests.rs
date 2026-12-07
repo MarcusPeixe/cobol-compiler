@@ -92,6 +92,11 @@ fn test_spec_gap_syntax() {
 }
 
 #[test]
+fn test_modern_clauses() {
+    test_parser_golden("parser_test_modern_clauses.cob");
+}
+
+#[test]
 fn test_minimal_program() {
     test_parser_golden("parser_test_minimal_program.cob");
 }

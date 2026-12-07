@@ -173,6 +173,7 @@ impl<'a> SemanticAnalyzer<'a> {
         parents: &[String],
         parent_bounds: &[usize],
     ) {
+        let is_filler = item.name.eq_ignore_ascii_case("FILLER");
         let depth = parent_depth + usize::from(item.occurs.is_some());
         let mut table_bounds = parent_bounds.to_vec();
         if let Some(bound) = item
@@ -188,28 +189,34 @@ impl<'a> SemanticAnalyzer<'a> {
             .rev()
             .map(|parent| parent.to_ascii_uppercase())
             .collect();
-        self.items
-            .entry((item.name.to_ascii_uppercase(), qualifiers.clone()))
-            .or_insert(ItemInfo {
-                table_depth: depth,
-                table_bounds: table_bounds.clone(),
-                file: file.map(str::to_string),
-            });
         let data_type = item
             .picture
             .as_deref()
             .map(parse_picture)
             .unwrap_or(DataType::Alphanumeric);
-        self.declare(Symbol {
-            name: item.name.to_ascii_uppercase(),
-            qualifiers: qualifiers.clone(),
-            span: item.span,
-            data_type,
-            kind: SymbolKind::DataItem,
-            level: item.level,
-            scope: Scope::Global,
-        });
-        let mut condition_qualifiers = vec![item.name.to_ascii_uppercase()];
+        if !is_filler {
+            self.items
+                .entry((item.name.to_ascii_uppercase(), qualifiers.clone()))
+                .or_insert(ItemInfo {
+                    table_depth: depth,
+                    table_bounds: table_bounds.clone(),
+                    file: file.map(str::to_string),
+                });
+            self.declare(Symbol {
+                name: item.name.to_ascii_uppercase(),
+                qualifiers: qualifiers.clone(),
+                span: item.span,
+                data_type,
+                kind: SymbolKind::DataItem,
+                level: item.level,
+                scope: Scope::Global,
+            });
+        }
+        let mut condition_qualifiers = if is_filler {
+            Vec::new()
+        } else {
+            vec![item.name.to_ascii_uppercase()]
+        };
         condition_qualifiers.extend(qualifiers.iter().cloned());
         for condition_name in &item.condition_names {
             self.declare(Symbol {
@@ -234,7 +241,9 @@ impl<'a> SemanticAnalyzer<'a> {
             });
         }
         let mut child_parents = parents.to_vec();
-        child_parents.push(item.name.clone());
+        if !is_filler {
+            child_parents.push(item.name.clone());
+        }
         for child in &item.children {
             self.declare_data_item(child, depth, file, &child_parents, &table_bounds);
         }
@@ -284,10 +293,12 @@ impl<'a> SemanticAnalyzer<'a> {
         self.validate_file_controls();
 
         if let Some(procedure_division) = &self.program.procedure_division {
+            self.validate_block(&procedure_division.statements);
+            for section in &procedure_division.sections {
+                self.validate_block(&section.statements);
+            }
             for paragraph in &procedure_division.paragraphs {
-                for statement in &paragraph.statements {
-                    self.validate_statement(statement);
-                }
+                self.validate_block(&paragraph.statements);
             }
         }
     }

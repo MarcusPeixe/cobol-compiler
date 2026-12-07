@@ -13,7 +13,7 @@ Scoped decisions for semantic checks, type inference, storage layout, and diagno
 
 ## Decisions
 
-- **8 semantic checks:** identifier uniqueness, move compatibility, undefined references (`PERFORM`/`GO TO`), file association, picture validation, scope rules, type inference, numeric operations.
+- **8 semantic checks:** identifier uniqueness (multiple `FILLER` items are allowed: skipped from `SymbolTable` and `items` lookup, still laid out and validated), move compatibility, undefined references (`PERFORM`/`GO TO`), file association, picture validation, scope rules, type inference, numeric operations; direct statements in `PROCEDURE DIVISION` and `ProcedureSection` are also validated.
 - **Scopes:** Global (`DATA DIVISION` variables and `PROCEDURE DIVISION` paragraph names); procedure-local scopes are not yet implemented.
 - **Data types:** Numeric (`PIC 9, S9, V, P`), Alphabetic (`PIC A`), Alphanumeric (`PIC X, N`, or unknown).
 - **Edited pictures:** `Z`, `*`, `$`, `+`, `-`, `B`, `0`, `/`, `,`, `.` are accepted by the semantic picture check; `Z` makes the item numeric.

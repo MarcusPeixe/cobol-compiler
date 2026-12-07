@@ -2,7 +2,7 @@
 
 use super::data::figurative_byte;
 use super::expr::{Class, Kind, Place, class_of, name_and_indices};
-use super::{Generator, expression_span, index_label, para_label};
+use super::{Generator, expression_span, index_label};
 use crate::parser::{
     AcceptStatement, AddStatement, BinaryOperator, Condition, DisplayItem, DisplayStatement,
     DivideStatement, EvaluateChoice, EvaluateStatement, Expression, IfStatement, MoveStatement,
@@ -127,7 +127,7 @@ impl Generator<'_> {
                 let name = node.target.to_ascii_uppercase();
                 match self.procedure_range(&name) {
                     Some((number, _)) => {
-                        let label = para_label(number, &self.paragraph_names[number]);
+                        let label = self.unit_labels[number].clone();
                         self.emit(format!("j {label}"));
                     }
                     None => self.unsupported(node.span, &format!("GO TO unknown paragraph {name}")),

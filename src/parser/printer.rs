@@ -51,6 +51,16 @@ pub fn format_program(program: &Program) -> String {
                     ));
                 }
             }
+            if let Some(special_names) = &configuration.special_names {
+                output.push_str(&format!(
+                    "      SPECIAL-NAMES{}\n",
+                    if special_names.clauses.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", special_names.clauses.join(" "))
+                    }
+                ));
+            }
         }
         if let Some(section) = &env_div.input_output_section {
             output.push_str("    InputOutputSection\n");
@@ -87,8 +97,14 @@ pub fn format_program(program: &Program) -> String {
 
     if let Some(proc_div) = &program.procedure_division {
         output.push_str("  ProcedureDivision\n");
+        for (i, stmt) in proc_div.statements.iter().enumerate() {
+            format_statement(&mut output, stmt, 4, i);
+        }
         for section in &proc_div.sections {
             output.push_str(&format!("    ProcedureSection: {}\n", section.name));
+            for (i, stmt) in section.statements.iter().enumerate() {
+                format_statement(&mut output, stmt, 6, i);
+            }
             for para in &section.paragraphs {
                 format_paragraph(&mut output, para, 6, 8);
             }
