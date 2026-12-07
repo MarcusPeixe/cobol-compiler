@@ -154,13 +154,18 @@ fn lex_file(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Re
     })
 }
 
-fn run_compile(
+struct AnalyzedUnit {
+    map: SourceMap,
+    analyzed: cobol_compiler::semantic::AnalyzedProgram,
+    subprograms: Vec<Subprogram>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+fn compile_frontend(
     path: &Path,
     include: Vec<PathBuf>,
     debug_lines: bool,
-    output: Option<&Path>,
-    run: bool,
-) -> anyhow::Result<ExitCode> {
+) -> anyhow::Result<AnalyzedUnit> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -211,6 +216,28 @@ fn run_compile(
             analyzed: sub_analyzed,
         });
     }
+
+    Ok(AnalyzedUnit {
+        map,
+        analyzed,
+        subprograms,
+        diagnostics,
+    })
+}
+
+fn run_compile(
+    path: &Path,
+    include: Vec<PathBuf>,
+    debug_lines: bool,
+    output: Option<&Path>,
+    run: bool,
+) -> anyhow::Result<ExitCode> {
+    let AnalyzedUnit {
+        map,
+        analyzed,
+        subprograms,
+        mut diagnostics,
+    } = compile_frontend(path, include, debug_lines)?;
 
     let mut assembly = None;
     if !diagnostics.iter().any(Diagnostic::is_error) {
@@ -281,20 +308,17 @@ fn run_compile_c(
         anyhow::bail!("output file must differ from the COBOL input");
     }
 
-    let LexedSource {
+    let AnalyzedUnit {
         map,
-        tokens,
+        analyzed,
+        subprograms,
         mut diagnostics,
-    } = lex_file(path, include, debug_lines)?;
-    let (program, parse_diagnostics) = parse(tokens);
-    diagnostics.extend(parse_diagnostics);
-    let (analyzed, semantic_diagnostics) = analyze(&program);
-    diagnostics.extend(semantic_diagnostics);
+    } = compile_frontend(path, include, debug_lines)?;
 
     let generated = if diagnostics.iter().any(Diagnostic::is_error) {
         None
     } else {
-        match codegen::c::generate(&analyzed) {
+        match codegen::c::generate_with_subprograms(&analyzed, &subprograms) {
             Ok(c) => Some(c),
             Err(codegen_diagnostics) => {
                 diagnostics.extend(codegen_diagnostics);

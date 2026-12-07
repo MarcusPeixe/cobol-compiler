@@ -309,6 +309,14 @@ CobNum cob_num_divide(CobNum left, CobNum right) {
         cob_big_multiply(left.denominator, right.numerator));
 }
 
+CobNum cob_num_divide_checked(CobNum left, CobNum right, int *size_error) {
+    if (right.sign == 0) {
+        if (size_error != NULL) *size_error = 1;
+        return cob_num_integer(0);
+    }
+    return cob_num_divide(left, right);
+}
+
 int cob_num_compare(CobNum left, CobNum right) {
     if (left.sign != right.sign) return left.sign < right.sign ? -1 : 1;
     if (left.sign == 0) return 0;
@@ -419,6 +427,17 @@ CobNum cob_num_power(CobNum base, CobNum exponent,
     return cob_num_make(1, low, scale);
 }
 
+CobNum cob_num_power_checked(CobNum base, CobNum exponent,
+                             size_t target_scale, int *size_error) {
+    unsigned long long root = cob_big_to_unsigned(&exponent.denominator);
+    if ((base.sign == 0 && exponent.sign < 0) ||
+        (root != 1 && base.sign < 0)) {
+        if (size_error != NULL) *size_error = 1;
+        return cob_num_integer(0);
+    }
+    return cob_num_power(base, exponent, target_scale);
+}
+
 CobField cob_field(unsigned char *data, size_t length,
                                  size_t digits, size_t scale, int kind,
                                  int is_signed, const char *picture) {
@@ -454,6 +473,17 @@ CobNum cob_load(CobField field) {
             cob_big_push(&number, ch - '0');
         }
     } else if (field.kind == 2) {
+        size_t dollar_count = 0;
+        size_t plus_count = 0;
+        size_t minus_count = 0;
+        for (const char *p = field.picture; *p != '\0'; ++p) {
+            if (*p == '$') ++dollar_count;
+            else if (*p == '+') ++plus_count;
+            else if (*p == '-') ++minus_count;
+        }
+        size_t seen_dollar = 0;
+        size_t seen_plus = 0;
+        size_t seen_minus = 0;
         size_t position = 0;
         for (const char *pic = field.picture; *pic != '\0'; ++pic) {
             if (*pic == 'S' || *pic == 'V' || *pic == 'P') continue;
@@ -463,8 +493,20 @@ CobNum cob_load(CobField field) {
                 if (ch >= '0' && ch <= '9') cob_big_push(&number, ch - '0');
                 else if (ch == ' ' || ch == '*') cob_big_push(&number, 0);
                 else cob_fail("invalid edited numeric field");
-            } else if ((*pic == '+' || *pic == '-') && ch == '-') {
-                sign = -1;
+            } else if (*pic == '$' || *pic == '+' || *pic == '-') {
+                if ((*pic == '+' || *pic == '-') && ch == '-') {
+                    sign = -1;
+                }
+                size_t count = *pic == '$' ? dollar_count
+                    : (*pic == '+' ? plus_count : minus_count);
+                size_t *seen = *pic == '$' ? &seen_dollar
+                    : (*pic == '+' ? &seen_plus : &seen_minus);
+                if (count > 1 && (*seen)++ > 0) {
+                    if (ch >= '0' && ch <= '9') cob_big_push(&number, ch - '0');
+                    else if (ch == ' ' || ch == '$' || ch == '+' || ch == '-') {
+                        cob_big_push(&number, 0);
+                    } else cob_fail("invalid edited numeric field");
+                }
             }
         }
     } else {
@@ -474,13 +516,27 @@ CobNum cob_load(CobField field) {
     return cob_num_make(sign, number, denominator);
 }
 
-int cob_store(CobField field, CobNum number, int keep_on_size) {
+int cob_store_rounded(CobField field, CobNum number, int keep_on_size,
+                      int rounded) {
     if ((field.kind != 1 && field.kind != 2) || field.digits == 0 ||
         field.digits > COB_BIG_CAP) cob_fail("invalid numeric destination");
     CobBig scaled = number.numerator;
     cob_big_shift(&scaled, field.scale);
     CobBig integer, remainder;
     cob_big_divmod(&scaled, &number.denominator, &integer, &remainder);
+    if (rounded && !cob_big_is_zero(&remainder)) {
+        CobBig twice;
+        if (!cob_big_add_try(&remainder, &remainder, &twice) ||
+            cob_big_compare(&twice, &number.denominator) >= 0) {
+            CobBig one = cob_big_one();
+            CobBig bumped;
+            if (!cob_big_add_try(&integer, &one, &bumped)) {
+                if (keep_on_size) return 1;
+                cob_fail("decimal precision exceeded");
+            }
+            integer = bumped;
+        }
+    }
     int overflow = integer.len > field.digits;
     if (overflow && keep_on_size) return 1;
     if (field.kind == 1) {
@@ -499,27 +555,102 @@ int cob_store(CobField field, CobNum number, int keep_on_size) {
         for (size_t i = 0; i < field.digits && i < integer.len; ++i) {
             digits[field.digits - 1 - i] = (unsigned char)('0' + integer.digit[i]);
         }
+        size_t dollar_count = 0;
+        size_t plus_count = 0;
+        size_t minus_count = 0;
+        for (const char *p = field.picture; *p != '\0'; ++p) {
+            if (*p == '$') ++dollar_count;
+            else if (*p == '+') ++plus_count;
+            else if (*p == '-') ++minus_count;
+        }
+        size_t seen_dollar = 0;
+        size_t seen_plus = 0;
+        size_t seen_minus = 0;
+        int has_float = 0;
+        int float_placed = 0;
+        size_t last_float_pos = 0;
+        unsigned char float_char = ' ';
+        int star_suppress = 0;
         size_t position = 0;
         size_t digit = 0;
         int significant = 0;
         for (const char *pic = field.picture; *pic != '\0'; ++pic) {
             if (*pic == 'S' || *pic == 'V' || *pic == 'P') continue;
             if (position >= field.length) cob_fail("invalid edited picture");
-            if (*pic == '9' || *pic == 'Z' || *pic == '*') {
+            if (*pic == '9') {
                 if (digit >= field.digits) cob_fail("invalid edited picture");
                 unsigned char ch = digits[digit++];
-                if (*pic == '9' || ch != '0') significant = 1;
+                if (has_float && !float_placed) {
+                    field.data[last_float_pos] = float_char;
+                    float_placed = 1;
+                }
+                significant = 1;
+                field.data[position++] = ch;
+            } else if (*pic == 'Z' || *pic == '*') {
+                if (*pic == '*') star_suppress = 1;
+                if (digit >= field.digits) cob_fail("invalid edited picture");
+                unsigned char ch = digits[digit++];
+                if (ch != '0') significant = 1;
                 field.data[position++] = significant ? ch : (*pic == '*' ? '*' : ' ');
-            } else if (*pic == '+') {
-                field.data[position++] = number.sign < 0 ? '-' : '+';
-            } else if (*pic == '-') {
-                field.data[position++] = number.sign < 0 ? '-' : ' ';
+            } else if (*pic == '.') {
+                if (has_float && !float_placed) {
+                    field.data[last_float_pos] = float_char;
+                    float_placed = 1;
+                }
+                significant = 1;
+                field.data[position++] = '.';
+            } else if (*pic == ',') {
+                field.data[position] = significant ? ',' : (star_suppress ? '*' : ' ');
+                if (!significant && has_float && !float_placed) {
+                    last_float_pos = position;
+                }
+                ++position;
+            } else if (*pic == 'B') {
+                field.data[position++] = ' ';
+            } else if (*pic == '0' || *pic == '/') {
+                field.data[position++] = (unsigned char)*pic;
+            } else if (*pic == '$' || *pic == '+' || *pic == '-') {
+                size_t count = *pic == '$' ? dollar_count
+                    : (*pic == '+' ? plus_count : minus_count);
+                size_t *seen = *pic == '$' ? &seen_dollar
+                    : (*pic == '+' ? &seen_plus : &seen_minus);
+                unsigned char sym = *pic == '$'
+                    ? '$'
+                    : (*pic == '+'
+                        ? (unsigned char)(number.sign < 0 ? '-' : '+')
+                        : (unsigned char)(number.sign < 0 ? '-' : ' '));
+                if (count == 1) {
+                    field.data[position++] = sym;
+                } else if ((*seen)++ == 0) {
+                    has_float = 1;
+                    float_char = sym;
+                    last_float_pos = position;
+                    field.data[position++] = ' ';
+                } else {
+                    if (digit >= field.digits) cob_fail("invalid edited picture");
+                    unsigned char ch = digits[digit++];
+                    if (!significant && ch == '0') {
+                        last_float_pos = position;
+                        field.data[position++] = ' ';
+                    } else {
+                        if (!float_placed) {
+                            field.data[last_float_pos] = float_char;
+                            float_placed = 1;
+                        }
+                        significant = 1;
+                        field.data[position++] = ch;
+                    }
+                }
             } else {
-                field.data[position++] = *pic == 'B' ? ' ' : (unsigned char)*pic;
+                field.data[position++] = (unsigned char)*pic;
             }
         }
     }
     return overflow;
+}
+
+int cob_store(CobField field, CobNum number, int keep_on_size) {
+    return cob_store_rounded(field, number, keep_on_size, 0);
 }
 
 void cob_move_text(CobField destination, CobText source) {
@@ -531,6 +662,41 @@ void cob_move_text(CobField destination, CobText source) {
 
 void cob_fill(CobField destination, int byte) {
     memset(destination.data, byte, destination.length);
+}
+
+void cob_fill_all(CobField destination, CobText pattern) {
+    if (pattern.length == 0) {
+        memset(destination.data, ' ', destination.length);
+        return;
+    }
+    for (size_t i = 0; i < destination.length; ++i) {
+        destination.data[i] = pattern.data[i % pattern.length];
+    }
+}
+
+void cob_move_num_to_text(CobField destination, CobNum value) {
+    memset(destination.data, ' ', destination.length);
+    size_t pos = 0;
+    if (value.sign < 0 && pos < destination.length) {
+        destination.data[pos++] = '-';
+    }
+    CobBig quotient, remainder;
+    cob_big_divmod(&value.numerator, &value.denominator, &quotient, &remainder);
+    for (size_t i = quotient.len; i-- > 0 && pos < destination.length;) {
+        destination.data[pos++] = (unsigned char)('0' + quotient.digit[i]);
+    }
+    if (!cob_big_is_zero(&remainder) && pos < destination.length) {
+        destination.data[pos++] = '.';
+        while (!cob_big_is_zero(&remainder) && pos < destination.length &&
+               remainder.len < COB_BIG_CAP) {
+            cob_big_shift(&remainder, 1);
+            CobBig digit, next_rem;
+            cob_big_divmod(&remainder, &value.denominator, &digit, &next_rem);
+            unsigned d = digit.len > 0 ? digit.digit[0] : 0U;
+            destination.data[pos++] = (unsigned char)('0' + d);
+            remainder = next_rem;
+        }
+    }
 }
 
 unsigned char *cob_copy_text(CobText source) {
@@ -558,6 +724,144 @@ int cob_text_compare(CobText left, CobText right) {
         if (a != b) return a < b ? -1 : 1;
     }
     return 0;
+}
+
+int cob_text_compare_fill(CobText text, int fill_byte) {
+    unsigned char target = (unsigned char)fill_byte;
+    for (size_t i = 0; i < text.length; ++i) {
+        if (text.data[i] != target) {
+            return text.data[i] < target ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+CobField cob_refmod(CobField base, CobNum start, int has_length, CobNum length) {
+    long long start_pos = cob_num_to_integer(start);
+    if (start_pos < 1 || (unsigned long long)start_pos > base.length) {
+        cob_fail("reference modification out of bounds");
+    }
+    size_t offset = (size_t)(start_pos - 1);
+    size_t slice_len = base.length - offset;
+    if (has_length) {
+        long long req = cob_num_to_integer(length);
+        if (req < 1 || (unsigned long long)req > base.length - offset) {
+            cob_fail("reference modification out of bounds");
+        }
+        slice_len = (size_t)req;
+    }
+    return cob_field(base.data + offset, slice_len, 0, 0, 0, 0, "");
+}
+
+static unsigned char *cob_scratch_slot(size_t length) {
+    static unsigned char *slots[8] = {NULL};
+    static size_t caps[8] = {0};
+    static size_t next = 0;
+    size_t idx = next;
+    next = (next + 1) & 7U;
+    size_t need = length == 0 ? 1 : length;
+    if (need > caps[idx]) {
+        unsigned char *resized = realloc(slots[idx], need);
+        if (resized == NULL) cob_fail("out of memory");
+        slots[idx] = resized;
+        caps[idx] = need;
+    }
+    return slots[idx];
+}
+
+CobText cob_func_upper(CobText source) {
+    unsigned char *buf = cob_scratch_slot(source.length);
+    for (size_t i = 0; i < source.length; ++i) {
+        buf[i] = (unsigned char)toupper(source.data[i]);
+    }
+    return cob_text(buf, source.length);
+}
+
+CobText cob_func_lower(CobText source) {
+    unsigned char *buf = cob_scratch_slot(source.length);
+    for (size_t i = 0; i < source.length; ++i) {
+        buf[i] = (unsigned char)tolower(source.data[i]);
+    }
+    return cob_text(buf, source.length);
+}
+
+CobText cob_func_reverse(CobText source) {
+    unsigned char *buf = cob_scratch_slot(source.length);
+    for (size_t i = 0; i < source.length; ++i) {
+        buf[i] = source.data[source.length - 1 - i];
+    }
+    return cob_text(buf, source.length);
+}
+
+CobNum cob_func_ord(CobText text) {
+    if (text.length == 0) cob_fail("empty FUNCTION ORD argument");
+    return cob_num_integer((long long)text.data[0] + 1);
+}
+
+CobNum cob_func_mod(CobNum left, CobNum right, int *size_error) {
+    if (right.sign == 0) {
+        if (size_error != NULL) {
+            *size_error = 1;
+            return cob_num_integer(0);
+        }
+        cob_fail("division by zero");
+    }
+    CobNum q = cob_num_divide(left, right);
+    CobBig int_mag, rem;
+    cob_big_divmod(&q.numerator, &q.denominator, &int_mag, &rem);
+    if (q.sign < 0 && !cob_big_is_zero(&rem)) {
+        CobBig one = cob_big_one();
+        int_mag = cob_big_add(int_mag, one);
+    }
+    CobNum floored = cob_big_is_zero(&int_mag)
+        ? cob_num_integer(0)
+        : cob_num_make(q.sign < 0 ? -1 : 1, int_mag, cob_big_one());
+    return cob_num_subtract(left, cob_num_multiply(right, floored));
+}
+
+CobNum cob_func_integer_of_date(CobNum value) {
+    long long ymd = cob_num_to_integer(value);
+    if (ymd < 16010101 || ymd > 99991231) {
+        cob_fail("invalid date for INTEGER-OF-DATE");
+    }
+    long long y = ymd / 10000;
+    long long m = (ymd % 10000) / 100;
+    long long d = ymd % 100;
+    if (m < 1 || m > 12 || d < 1 || d > 31) {
+        cob_fail("invalid date for INTEGER-OF-DATE");
+    }
+    y -= (m <= 2) ? 1 : 0;
+    long long era = y / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    long long civil_days = era * 146097 + doe;
+    return cob_num_integer(civil_days - 584693);
+}
+
+int cob_check_class(CobText text, int class_kind, int allow_overpunch) {
+    if (text.length == 0) return 0;
+    for (size_t i = 0; i < text.length; ++i) {
+        unsigned char ch = text.data[i];
+        switch (class_kind) {
+            case COB_CLASS_NUMERIC:
+                if (ch >= '0' && ch <= '9') break;
+                if (allow_overpunch && i + 1 == text.length && ch >= 'p' && ch <= 'y') break;
+                return 0;
+            case COB_CLASS_ALPHABETIC:
+                if (ch == ' ' || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) break;
+                return 0;
+            case COB_CLASS_ALPHABETIC_UPPER:
+                if (ch == ' ' || (ch >= 'A' && ch <= 'Z')) break;
+                return 0;
+            case COB_CLASS_ALPHABETIC_LOWER:
+                if (ch == ' ' || (ch >= 'a' && ch <= 'z')) break;
+                return 0;
+            default:
+                return 0;
+        }
+    }
+    return 1;
 }
 
 void cob_display(const char *text, size_t length) {
@@ -591,6 +895,32 @@ void cob_display_index(long long value) {
     cob_display(buffer, (size_t)length);
 }
 
+void cob_display_num(CobNum value) {
+    if (value.sign < 0) cob_display("-", 1);
+    CobBig q, r;
+    cob_big_divmod(&value.numerator, &value.denominator, &q, &r);
+    char buf[COB_BIG_CAP];
+    size_t len = 0;
+    for (size_t i = q.len; i-- > 0;) {
+        buf[len++] = (char)('0' + q.digit[i]);
+    }
+    cob_display(buf, len);
+    if (!cob_big_is_zero(&r)) {
+        cob_display(".", 1);
+        char fbuf[32];
+        size_t flen = 0;
+        while (!cob_big_is_zero(&r) && flen < 18 && r.len < COB_BIG_CAP) {
+            cob_big_shift(&r, 1);
+            CobBig d, next_r;
+            cob_big_divmod(&r, &value.denominator, &d, &next_r);
+            unsigned dig = d.len > 0 ? d.digit[0] : 0U;
+            fbuf[flen++] = (char)('0' + dig);
+            r = next_r;
+        }
+        cob_display(fbuf, flen);
+    }
+}
+
 void cob_accept(CobField field) {
     if (fflush(stdout) != 0) cob_fail("cannot flush stdout");
     size_t capacity = 128;
@@ -620,6 +950,55 @@ void cob_accept(CobField field) {
         cob_move_text(field, cob_text(line, length));
     }
     free(line);
+}
+
+void cob_accept_from(CobField target, int mode) {
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) == 0) cob_fail("cannot read system clock");
+    struct tm *tm = localtime(&ts.tv_sec);
+    if (tm == NULL) cob_fail("cannot convert local time");
+    int year = tm->tm_year + 1900;
+    int month = tm->tm_mon + 1;
+    int day = tm->tm_mday;
+    int yday = tm->tm_yday + 1;
+    int dow = tm->tm_wday == 0 ? 7 : tm->tm_wday;
+    int hour = tm->tm_hour;
+    int min = tm->tm_min;
+    int sec = tm->tm_sec > 59 ? 59 : tm->tm_sec;
+    int csec = (int)(ts.tv_nsec / 10000000L);
+    char buf[32];
+    int written = 0;
+    switch (mode) {
+        case 0:
+            written = snprintf(buf, sizeof(buf), "%02d%02d%02d", year % 100, month, day);
+            break;
+        case 1:
+            written = snprintf(buf, sizeof(buf), "%04d%02d%02d", year, month, day);
+            break;
+        case 2:
+            written = snprintf(buf, sizeof(buf), "%02d%03d", year % 100, yday);
+            break;
+        case 3:
+            written = snprintf(buf, sizeof(buf), "%04d%03d", year, yday);
+            break;
+        case 4:
+            written = snprintf(buf, sizeof(buf), "%d", dow);
+            break;
+        case 5:
+            written = snprintf(buf, sizeof(buf), "%02d%02d%02d%02d", hour, min, sec, csec);
+            break;
+        default:
+            cob_fail("invalid ACCEPT FROM mode");
+            return;
+    }
+    if (written <= 0 || (size_t)written >= sizeof(buf)) {
+        cob_fail("cannot format date/time");
+    }
+    if (target.kind == 1 || target.kind == 2) {
+        (void)cob_store(target, cob_num_parse(buf, (size_t)written), 0);
+    } else {
+        cob_move_text(target, cob_text(buf, (size_t)written));
+    }
 }
 
 int cob_find(CobText text, CobText pattern, size_t start, size_t end,
@@ -727,6 +1106,150 @@ void cob_inspect_convert(CobField target, CobText from, CobText to,
     free(from_copy);
 }
 
+void cob_inspect_replace_multi(CobField target, const CobInspectRule *rules,
+                               size_t rule_count) {
+    if (rule_count == 0) return;
+    CobRegion *regions = malloc(rule_count * sizeof(CobRegion));
+    unsigned char **pat_copies = calloc(rule_count, sizeof(unsigned char *));
+    unsigned char **by_copies = calloc(rule_count, sizeof(unsigned char *));
+    int *first_done = calloc(rule_count, sizeof(int));
+    int *leading_stopped = calloc(rule_count, sizeof(int));
+    size_t *leading_pos = calloc(rule_count, sizeof(size_t));
+    if (!regions || !pat_copies || !by_copies || !first_done ||
+        !leading_stopped || !leading_pos) {
+        cob_fail("out of memory");
+    }
+    for (size_t r = 0; r < rule_count; ++r) {
+        if (rules[r].mode == COB_INSPECT_CHARACTERS) {
+            if (rules[r].by.length != 1) {
+                cob_fail("INSPECT CHARACTERS replacement must have length 1");
+            }
+        } else if (rules[r].pattern.length == 0 ||
+                   rules[r].pattern.length != rules[r].by.length) {
+            cob_fail("INSPECT replacement lengths must be equal and nonzero");
+        }
+        regions[r] = cob_inspect_region(target, rules[r].has_after, rules[r].after,
+                                        rules[r].has_before, rules[r].before);
+        if (rules[r].mode != COB_INSPECT_CHARACTERS) {
+            pat_copies[r] = cob_copy_text(rules[r].pattern);
+        }
+        by_copies[r] = cob_copy_text(rules[r].by);
+        leading_pos[r] = regions[r].start;
+    }
+    unsigned char *orig = cob_copy_text(cob_field_text(target));
+    size_t pos = 0;
+    while (pos < target.length) {
+        int matched = 0;
+        for (size_t r = 0; r < rule_count; ++r) {
+            if (pos < regions[r].start || pos >= regions[r].end) continue;
+            if (rules[r].mode == COB_INSPECT_CHARACTERS) {
+                target.data[pos] = by_copies[r][0];
+                ++pos;
+                matched = 1;
+                break;
+            }
+            if (rules[r].mode == COB_INSPECT_FIRST && first_done[r]) continue;
+            if (rules[r].mode == COB_INSPECT_LEADING) {
+                if (leading_stopped[r] || pos != leading_pos[r]) continue;
+            }
+            size_t plen = rules[r].pattern.length;
+            if (plen <= regions[r].end - pos &&
+                memcmp(orig + pos, pat_copies[r], plen) == 0) {
+                memcpy(target.data + pos, by_copies[r], plen);
+                if (rules[r].mode == COB_INSPECT_FIRST) first_done[r] = 1;
+                if (rules[r].mode == COB_INSPECT_LEADING) leading_pos[r] = pos + plen;
+                pos += plen;
+                matched = 1;
+                break;
+            }
+            if (rules[r].mode == COB_INSPECT_LEADING) leading_stopped[r] = 1;
+        }
+        if (!matched) ++pos;
+    }
+    free(orig);
+    for (size_t r = 0; r < rule_count; ++r) {
+        free(pat_copies[r]);
+        free(by_copies[r]);
+    }
+    free(leading_pos);
+    free(leading_stopped);
+    free(first_done);
+    free(by_copies);
+    free(pat_copies);
+    free(regions);
+}
+
+int cob_string_append(CobField target, CobText piece, int has_delim,
+                      CobText delim, long long *pointer) {
+    if (*pointer < 1 || (unsigned long long)*pointer > target.length) return 1;
+    size_t copy_len = piece.length;
+    if (has_delim && delim.length > 0) {
+        size_t pos = 0;
+        if (cob_find(piece, delim, 0, piece.length, &pos)) copy_len = pos;
+    }
+    for (size_t i = 0; i < copy_len; ++i) {
+        if (*pointer < 1 || (unsigned long long)*pointer > target.length) return 1;
+        target.data[*pointer - 1] = piece.data[i];
+        ++(*pointer);
+    }
+    return 0;
+}
+
+int cob_unstring_next(CobText source, const CobDelimiter *delims,
+                      size_t delim_count, long long *pointer,
+                      CobText *out_field, CobText *out_delim) {
+    if (*pointer < 1 || (unsigned long long)*pointer > source.length) return 0;
+    size_t start = (size_t)(*pointer - 1);
+    size_t rest_len = source.length - start;
+    size_t best_len = rest_len;
+    size_t skip_len = 0;
+    *out_delim = cob_text("", 0);
+    for (size_t i = 0; i < delim_count; ++i) {
+        CobText pat = delims[i].pattern;
+        if (pat.length == 0) continue;
+        size_t pos = 0;
+        if (cob_find(source, pat, start, source.length, &pos)) {
+            size_t rel = pos - start;
+            if (rel < best_len) {
+                best_len = rel;
+                *out_delim = pat;
+                if (delims[i].all) {
+                    size_t run = 0;
+                    while (best_len + run + pat.length <= rest_len &&
+                           memcmp(source.data + start + best_len + run,
+                                  pat.data, pat.length) == 0) {
+                        run += pat.length;
+                    }
+                    skip_len = run;
+                } else {
+                    skip_len = pat.length;
+                }
+            }
+        }
+    }
+    *out_field = cob_text(source.data + start, best_len);
+    *pointer += (long long)(best_len + skip_len);
+    return 1;
+}
+
+void cob_unstring_store(CobField target, CobText piece) {
+    if (target.kind == 1 || target.kind == 2) {
+        size_t first = 0;
+        size_t last = piece.length;
+        while (first < last && isspace((unsigned char)piece.data[first])) ++first;
+        while (last > first && isspace((unsigned char)piece.data[last - 1])) --last;
+        if (first == last) {
+            (void)cob_store(target, cob_num_integer(0), 0);
+        } else {
+            CobNum value = cob_num_parse((const char *)(piece.data + first),
+                                         last - first);
+            (void)cob_store(target, value, 0);
+        }
+    } else {
+        cob_move_text(target, piece);
+    }
+}
+
 int cob_file_status(CobFile *file, int status) {
     if (file->has_status) {
         if (file->status.kind == 0) {
@@ -743,7 +1266,7 @@ int cob_file_status(CobFile *file, int status) {
 }
 
 void cob_file_check(CobFile *file, int status, int handled) {
-    if (status != 0 && !handled && !file->has_status) {
+    if (status != 0 && status != 2 && !handled && !file->has_status) {
         fprintf(stderr, "COBOL runtime: unhandled file status %02d\n", status);
         exit(EXIT_FAILURE);
     }
@@ -762,15 +1285,171 @@ char *cob_file_name(CobText assignment) {
     return name;
 }
 
+static int cob_file_is_indexed(const CobFile *file) {
+    return file->indexed || file->organization == COB_ORG_INDEXED;
+}
+
+static int cob_file_is_relative_random(const CobFile *file) {
+    return file->organization == COB_ORG_RELATIVE &&
+        file->access_mode != COB_ACCESS_SEQUENTIAL;
+}
+
+static long long cob_num_to_integer_trunc(CobNum value) {
+    CobBig quotient, remainder;
+    cob_big_divmod(&value.numerator, &value.denominator, &quotient, &remainder);
+    unsigned long long magnitude = cob_big_to_unsigned(&quotient);
+    if (value.sign < 0) {
+        if (magnitude > (unsigned long long)LLONG_MAX + 1ULL) {
+            cob_fail("numeric value exceeds runtime limits");
+        }
+        if (magnitude == (unsigned long long)LLONG_MAX + 1ULL) {
+            return LLONG_MIN;
+        }
+        return -(long long)magnitude;
+    }
+    if (magnitude > (unsigned long long)LLONG_MAX) {
+        cob_fail("numeric value exceeds runtime limits");
+    }
+    return (long long)magnitude;
+}
+
+static void cob_file_free_indexed(CobFile *file) {
+    for (size_t i = 0; i < file->idx_count; ++i) {
+        free(file->idx_records[i]);
+    }
+    free(file->idx_records);
+    file->idx_records = NULL;
+    file->idx_count = 0;
+    file->idx_cap = 0;
+    file->idx_has_cursor = 0;
+    file->idx_cursor = 0;
+    file->idx_cursor_pending = 0;
+    file->idx_cursor_key = 0;
+}
+
+static void cob_file_free_relative(CobFile *file) {
+    for (size_t i = 0; i < file->rel_max; ++i) {
+        free(file->rel_slots[i]);
+    }
+    free(file->rel_slots);
+    file->rel_slots = NULL;
+    file->rel_max = 0;
+    file->rel_cap = 0;
+    file->rel_cursor = 1;
+}
+
+static void cob_idx_append(CobFile *file, const unsigned char *record) {
+    if (file->idx_count == file->idx_cap) {
+        size_t next_cap = file->idx_cap == 0 ? 8 : file->idx_cap * 2;
+        unsigned char **next = realloc(file->idx_records,
+                                       next_cap * sizeof(*next));
+        if (next == NULL) cob_fail("out of memory");
+        file->idx_records = next;
+        file->idx_cap = next_cap;
+    }
+    unsigned char *copy = malloc(file->record_size);
+    if (copy == NULL) cob_fail("out of memory");
+    memcpy(copy, record, file->record_size);
+    file->idx_records[file->idx_count++] = copy;
+}
+
+static void cob_rel_ensure(CobFile *file, size_t count) {
+    if (count <= file->rel_cap) return;
+    size_t next_cap = file->rel_cap == 0 ? 8 : file->rel_cap;
+    while (next_cap < count) next_cap *= 2;
+    unsigned char **next = realloc(file->rel_slots,
+                                   next_cap * sizeof(*next));
+    if (next == NULL) cob_fail("out of memory");
+    for (size_t i = file->rel_cap; i < next_cap; ++i) {
+        next[i] = NULL;
+    }
+    file->rel_slots = next;
+    file->rel_cap = next_cap;
+}
+
+static int cob_idx_select(const CobFile *file, size_t key_index,
+                          const unsigned char *target_record, int relation,
+                          size_t cursor_idx, size_t *out_idx) {
+    if (key_index >= file->key_count) return 0;
+    const CobKey *key = &file->keys[key_index];
+    int has_best = 0;
+    size_t best = 0;
+    for (size_t i = 0; i < file->idx_count; ++i) {
+        const unsigned char *rec = file->idx_records[i];
+        int match = 0;
+        if (relation == 5) {
+            match = 1;
+        } else if (relation == 6) {
+            int cmp = cob_key_compare(key, rec, file->idx_records[cursor_idx]);
+            match = (cmp > 0) || (cmp == 0 && i > cursor_idx);
+        } else {
+            int cmp = cob_key_compare(key, rec, target_record);
+            switch (relation) {
+                case COB_START_EQ: match = (cmp == 0); break;
+                case COB_START_GT: match = (cmp > 0); break;
+                case COB_START_GE: match = (cmp >= 0); break;
+                case COB_START_LT: match = (cmp < 0); break;
+                case COB_START_LE: match = (cmp <= 0); break;
+                default: match = 0; break;
+            }
+        }
+        if (!match) continue;
+        if (!has_best) {
+            best = i;
+            has_best = 1;
+        } else {
+            int c = cob_key_compare(key, rec, file->idx_records[best]);
+            if (c == 0) {
+                if (i < best) best = i;
+            } else if (relation == COB_START_LT || relation == COB_START_LE) {
+                if (c > 0) best = i;
+            } else {
+                if (c < 0) best = i;
+            }
+        }
+    }
+    if (has_best) *out_idx = best;
+    return has_best;
+}
+
+static int cob_idx_read_status(CobFile *file) {
+    if (file->key_duplicates != NULL &&
+        file->key_duplicates[file->idx_cursor_key]) {
+        size_t next_idx = 0;
+        if (cob_idx_select(file, file->idx_cursor_key, NULL, 6,
+                           file->idx_cursor, &next_idx) &&
+            cob_key_compare(&file->keys[file->idx_cursor_key],
+                            file->idx_records[next_idx],
+                            file->idx_records[file->idx_cursor]) == 0) {
+            return cob_file_status(file, 2);
+        }
+    }
+    return cob_file_status(file, 0);
+}
+
+static int cob_write_repeat(FILE *handle, unsigned char byte,
+                            long long count) {
+    for (long long i = 0; i < count; ++i) {
+        if (fputc(byte, handle) == EOF) return 0;
+    }
+    return 1;
+}
+
 int cob_file_open(CobFile *file, CobText assignment, int mode) {
     if (file->handle != NULL) return cob_file_status(file, 41);
     char *name = cob_file_name(assignment);
+    int is_indexed = cob_file_is_indexed(file);
+    int is_rel_rand = cob_file_is_relative_random(file);
     const char *open_mode;
     switch (mode) {
         case COB_FILE_INPUT: open_mode = "rb"; break;
-        case COB_FILE_OUTPUT: open_mode = file->indexed ? "w+b" : "wb"; break;
+        case COB_FILE_OUTPUT:
+            open_mode = (is_indexed || is_rel_rand) ? "w+b" : "wb";
+            break;
         case COB_FILE_IO: open_mode = "r+b"; break;
-        case COB_FILE_EXTEND: open_mode = file->indexed ? "a+b" : "ab"; break;
+        case COB_FILE_EXTEND:
+            open_mode = is_indexed ? "a+b" : "ab";
+            break;
         default:
             free(name);
             cob_fail("invalid OPEN mode");
@@ -783,13 +1462,56 @@ int cob_file_open(CobFile *file, CobText assignment, int mode) {
     if (handle == NULL) {
         int status = 30;
 #ifdef ENOENT
-        if ((mode == COB_FILE_INPUT || mode == COB_FILE_IO) && saved_errno == ENOENT) {
+        if ((mode == COB_FILE_INPUT || mode == COB_FILE_IO) &&
+            saved_errno == ENOENT) {
             status = 35;
         }
 #else
         (void)saved_errno;
 #endif
         return cob_file_status(file, status);
+    }
+    if (is_indexed) {
+        cob_file_free_indexed(file);
+        if (mode == COB_FILE_INPUT || mode == COB_FILE_IO) {
+            unsigned char *buf = malloc(file->record_size);
+            if (buf == NULL) cob_fail("out of memory");
+            size_t len;
+            while ((len = fread(buf, 1, file->record_size, handle)) ==
+                   file->record_size) {
+                cob_idx_append(file, buf);
+            }
+            int io_err = (len != 0 || ferror(handle));
+            free(buf);
+            if (io_err) {
+                fclose(handle);
+                cob_file_free_indexed(file);
+                return cob_file_status(file, 30);
+            }
+        }
+    } else if (is_rel_rand) {
+        cob_file_free_relative(file);
+        file->rel_cursor = 1;
+        if (mode == COB_FILE_INPUT || mode == COB_FILE_IO) {
+            unsigned char *buf = malloc(file->record_size);
+            if (buf == NULL) cob_fail("out of memory");
+            size_t len;
+            while ((len = fread(buf, 1, file->record_size, handle)) ==
+                   file->record_size) {
+                cob_rel_ensure(file, file->rel_max + 1);
+                unsigned char *slot = malloc(file->record_size);
+                if (slot == NULL) cob_fail("out of memory");
+                memcpy(slot, buf, file->record_size);
+                file->rel_slots[file->rel_max++] = slot;
+            }
+            int io_err = (len != 0 || ferror(handle));
+            free(buf);
+            if (io_err) {
+                fclose(handle);
+                cob_file_free_relative(file);
+                return cob_file_status(file, 30);
+            }
+        }
     }
     file->handle = handle;
     file->mode = mode;
@@ -798,81 +1520,148 @@ int cob_file_open(CobFile *file, CobText assignment, int mode) {
 
 int cob_file_close(CobFile *file) {
     if (file->handle == NULL) return cob_file_status(file, 42);
+    int write_err = 0;
+    if (cob_file_is_relative_random(file)) {
+        if (file->mode == COB_FILE_OUTPUT || file->mode == COB_FILE_IO) {
+            if (fseek(file->handle, 0, SEEK_SET) != 0) {
+                write_err = 1;
+            } else if (file->rel_max > 0) {
+                unsigned char *spaces = malloc(file->record_size);
+                if (spaces == NULL) cob_fail("out of memory");
+                memset(spaces, ' ', file->record_size);
+                for (size_t i = 0; i < file->rel_max; ++i) {
+                    const unsigned char *src =
+                        file->rel_slots[i] != NULL ? file->rel_slots[i] : spaces;
+                    if (fwrite(src, 1, file->record_size, file->handle) !=
+                        file->record_size) {
+                        write_err = 1;
+                        break;
+                    }
+                }
+                free(spaces);
+            }
+            if (!write_err && fflush(file->handle) != 0) write_err = 1;
+        }
+        cob_file_free_relative(file);
+    } else if (cob_file_is_indexed(file)) {
+        cob_file_free_indexed(file);
+    }
     int result = fclose(file->handle);
     file->handle = NULL;
     file->mode = 0;
-    return cob_file_status(file, result == 0 ? 0 : 30);
+    return cob_file_status(file, (!write_err && result == 0) ? 0 : 30);
 }
 
-int cob_key_equal(const CobKey *key, const unsigned char *left,
-                  const unsigned char *right) {
+int cob_key_compare(const CobKey *key, const unsigned char *left,
+                    const unsigned char *right) {
     if (key->kind == 1) {
         CobField a = cob_field((unsigned char *)(left + key->offset), key->length,
                                key->digits, key->scale, 1, key->is_signed, "");
         CobField b = cob_field((unsigned char *)(right + key->offset), key->length,
                                key->digits, key->scale, 1, key->is_signed, "");
-        return cob_num_compare(cob_load(a), cob_load(b)) == 0;
+        return cob_num_compare(cob_load(a), cob_load(b));
     }
-    return memcmp(left + key->offset, right + key->offset, key->length) == 0;
+    return memcmp(left + key->offset, right + key->offset, key->length);
 }
 
-int cob_file_write(CobFile *file) {
+int cob_key_equal(const CobKey *key, const unsigned char *left,
+                  const unsigned char *right) {
+    return cob_key_compare(key, left, right) == 0;
+}
+
+static int cob_file_write_core(CobFile *file, int has_advancing, int before,
+                               int is_page, CobNum lines) {
     if (file->handle == NULL ||
         (file->mode != COB_FILE_OUTPUT && file->mode != COB_FILE_IO &&
-         file->mode != COB_FILE_EXTEND)) return cob_file_status(file, 48);
-    if (file->indexed) {
-        if (fseek(file->handle, 0, SEEK_SET) != 0) return cob_file_status(file, 30);
-        unsigned char *other = malloc(file->record_size);
-        if (other == NULL) cob_fail("out of memory");
-        size_t length;
-        while ((length = fread(other, 1, file->record_size, file->handle)) == file->record_size) {
+         file->mode != COB_FILE_EXTEND)) {
+        return cob_file_status(file, 48);
+    }
+    unsigned char adv_byte = is_page ? (unsigned char)'\x0c' : (unsigned char)'\n';
+    long long adv_count = 1;
+    if (has_advancing && !is_page) {
+        adv_count = cob_num_to_integer_trunc(lines);
+        if (adv_count < 0) return cob_file_status(file, 30);
+    }
+    if (cob_file_is_indexed(file)) {
+        int dup_allowed = 0;
+        for (size_t j = 0; j < file->idx_count; ++j) {
+            const unsigned char *other = file->idx_records[j];
             for (size_t i = 0; i < file->key_count; ++i) {
                 if (cob_key_equal(&file->keys[i], file->record, other)) {
-                    free(other);
-                    return cob_file_status(file, 22);
+                    if (file->key_duplicates != NULL && file->key_duplicates[i]) {
+                        dup_allowed = 1;
+                    } else {
+                        return cob_file_status(file, 22);
+                    }
                 }
             }
         }
-        free(other);
-        if (length != 0 || ferror(file->handle)) return cob_file_status(file, 30);
         if (fseek(file->handle, 0, SEEK_END) != 0) return cob_file_status(file, 30);
-    } else if (file->mode == COB_FILE_IO && fseek(file->handle, 0, SEEK_CUR) != 0) {
+        if (has_advancing && !before &&
+            !cob_write_repeat(file->handle, adv_byte, adv_count)) {
+            return cob_file_status(file, 30);
+        }
+        if (fwrite(file->record, 1, file->record_size, file->handle) !=
+            file->record_size) {
+            return cob_file_status(file, 30);
+        }
+        cob_idx_append(file, file->record);
+        if (has_advancing && before &&
+            !cob_write_repeat(file->handle, adv_byte, adv_count)) {
+            return cob_file_status(file, 30);
+        }
+        if (fflush(file->handle) != 0) return cob_file_status(file, 30);
+        return cob_file_status(file, dup_allowed ? 2 : 0);
+    }
+    if (file->mode == COB_FILE_IO && fseek(file->handle, 0, SEEK_CUR) != 0) {
         return cob_file_status(file, 30);
     }
-    if (fwrite(file->record, 1, file->record_size, file->handle) != file->record_size ||
-        fflush(file->handle) != 0) return cob_file_status(file, 30);
+    if (has_advancing && !before &&
+        !cob_write_repeat(file->handle, adv_byte, adv_count)) {
+        return cob_file_status(file, 30);
+    }
+    if (fwrite(file->record, 1, file->record_size, file->handle) !=
+        file->record_size) {
+        return cob_file_status(file, 30);
+    }
+    if (!has_advancing && file->organization == COB_ORG_LINE_SEQUENTIAL) {
+        if (fputc('\n', file->handle) == EOF) return cob_file_status(file, 30);
+    }
+    if (has_advancing && before &&
+        !cob_write_repeat(file->handle, adv_byte, adv_count)) {
+        return cob_file_status(file, 30);
+    }
+    if (fflush(file->handle) != 0) return cob_file_status(file, 30);
     return cob_file_status(file, 0);
+}
+
+int cob_file_write(CobFile *file) {
+    return cob_file_write_core(file, 0, 0, 0, cob_num_integer(0));
+}
+
+int cob_file_write_advancing(CobFile *file, int before, int is_page,
+                             CobNum lines) {
+    return cob_file_write_core(file, 1, before, is_page, lines);
 }
 
 int cob_file_find(CobFile *file, size_t key_index, int position_only) {
     if (key_index >= file->key_count) return cob_file_status(file, 23);
-    if (fseek(file->handle, 0, SEEK_SET) != 0) return cob_file_status(file, 30);
-    unsigned char *other = malloc(file->record_size);
-    if (other == NULL) cob_fail("out of memory");
-    size_t length;
-    long position = 0;
-    while ((length = fread(other, 1, file->record_size, file->handle)) == file->record_size) {
-        if (cob_key_equal(&file->keys[key_index], file->record, other)) {
-            if (position_only) {
-                if (fseek(file->handle, position, SEEK_SET) != 0) {
-                    free(other);
-                    return cob_file_status(file, 30);
-                }
-            } else {
-                memcpy(file->record, other, file->record_size);
-            }
-            free(other);
-            return cob_file_status(file, 0);
+    size_t found = 0;
+    if (!cob_idx_select(file, key_index, file->record, COB_START_EQ, 0, &found)) {
+        if (position_only) {
+            file->idx_has_cursor = 0;
+            file->idx_cursor_pending = 0;
         }
-        position = ftell(file->handle);
-        if (position < 0) {
-            free(other);
-            return cob_file_status(file, 30);
-        }
+        return cob_file_status(file, 23);
     }
-    free(other);
-    if (length != 0 || ferror(file->handle)) return cob_file_status(file, 30);
-    return cob_file_status(file, 23);
+    if (!position_only) {
+        memcpy(file->record, file->idx_records[found], file->record_size);
+    }
+    file->idx_has_cursor = 1;
+    file->idx_cursor = found;
+    file->idx_cursor_pending = position_only ? 1 : 0;
+    file->idx_cursor_key = key_index;
+    return position_only ? cob_file_status(file, 0) : cob_idx_read_status(file);
 }
 
 int cob_file_read(CobFile *file, int key_index) {
@@ -880,10 +1669,52 @@ int cob_file_read(CobFile *file, int key_index) {
         (file->mode != COB_FILE_INPUT && file->mode != COB_FILE_IO)) {
         return cob_file_status(file, 47);
     }
-    if (file->indexed && key_index >= 0) {
-        return cob_file_find(file, (size_t)key_index, 0);
+    if (cob_file_is_indexed(file)) {
+        if (key_index >= 0) {
+            return cob_file_find(file, (size_t)key_index, 0);
+        }
+        size_t found = 0;
+        if (file->idx_cursor_pending && file->idx_has_cursor) {
+            found = file->idx_cursor;
+            file->idx_cursor_pending = 0;
+        } else {
+            int rel = file->idx_has_cursor ? 6 : 5;
+            if (!cob_idx_select(file, file->idx_cursor_key, NULL, rel,
+                                file->idx_cursor, &found)) {
+                return cob_file_status(file, 10);
+            }
+            file->idx_has_cursor = 1;
+            file->idx_cursor = found;
+        }
+        memcpy(file->record, file->idx_records[found], file->record_size);
+        return cob_idx_read_status(file);
     }
     if (key_index >= 0) return cob_file_status(file, 23);
+    if (file->organization == COB_ORG_LINE_SEQUENTIAL) {
+        if (file->mode == COB_FILE_IO && fseek(file->handle, 0, SEEK_CUR) != 0) {
+            return cob_file_status(file, 30);
+        }
+        size_t pos = 0;
+        int saw_any = 0;
+        for (;;) {
+            int ch = fgetc(file->handle);
+            if (ch == EOF) {
+                if (ferror(file->handle)) return cob_file_status(file, 30);
+                if (!saw_any) return cob_file_status(file, 10);
+                break;
+            }
+            saw_any = 1;
+            if (ch == '\n') break;
+            if (ch == '\r') continue;
+            if (pos < file->record_size) {
+                file->record[pos++] = (unsigned char)ch;
+            }
+        }
+        if (pos < file->record_size) {
+            memset(file->record + pos, ' ', file->record_size - pos);
+        }
+        return cob_file_status(file, 0);
+    }
     if (fseek(file->handle, 0, SEEK_CUR) != 0) return cob_file_status(file, 30);
     size_t length = fread(file->record, 1, file->record_size, file->handle);
     if (length == file->record_size) return cob_file_status(file, 0);
@@ -891,11 +1722,89 @@ int cob_file_read(CobFile *file, int key_index) {
     return cob_file_status(file, 30);
 }
 
-int cob_file_start(CobFile *file, size_t key_index) {
+int cob_file_start_rel(CobFile *file, size_t key_index, int relation) {
     if (file->handle == NULL ||
         (file->mode != COB_FILE_INPUT && file->mode != COB_FILE_IO)) {
         return cob_file_status(file, 47);
     }
-    if (!file->indexed) return cob_file_status(file, 23);
-    return cob_file_find(file, key_index, 1);
+    if (!cob_file_is_indexed(file) || key_index >= file->key_count) {
+        return cob_file_status(file, 23);
+    }
+    size_t found = 0;
+    if (!cob_idx_select(file, key_index, file->record, relation, 0, &found)) {
+        file->idx_has_cursor = 0;
+        file->idx_cursor_pending = 0;
+        return cob_file_status(file, 23);
+    }
+    file->idx_has_cursor = 1;
+    file->idx_cursor = found;
+    file->idx_cursor_pending = 1;
+    file->idx_cursor_key = key_index;
+    return cob_file_status(file, 0);
+}
+
+int cob_file_start(CobFile *file, size_t key_index) {
+    return cob_file_start_rel(file, key_index, COB_START_EQ);
+}
+
+int cob_file_write_relative(CobFile *file, CobNum key_num) {
+    if (file->handle == NULL ||
+        (file->mode != COB_FILE_OUTPUT && file->mode != COB_FILE_IO)) {
+        return cob_file_status(file, 48);
+    }
+    long long key = cob_num_to_integer_trunc(key_num);
+    if (key <= 0) return cob_file_status(file, 21);
+    if ((unsigned long long)key > (unsigned long long)file->rel_max + 1ULL) {
+        return cob_file_status(file, 24);
+    }
+    size_t slot_index = (size_t)(key - 1);
+    if (slot_index < file->rel_max && file->rel_slots[slot_index] != NULL) {
+        return cob_file_status(file, 22);
+    }
+    cob_rel_ensure(file, slot_index + 1);
+    unsigned char *copy = malloc(file->record_size);
+    if (copy == NULL) cob_fail("out of memory");
+    memcpy(copy, file->record, file->record_size);
+    file->rel_slots[slot_index] = copy;
+    if (slot_index + 1 > file->rel_max) file->rel_max = slot_index + 1;
+    return cob_file_status(file, 0);
+}
+
+int cob_file_read_relative(CobFile *file, int has_key, CobNum key_num) {
+    if (file->handle == NULL ||
+        (file->mode != COB_FILE_INPUT && file->mode != COB_FILE_IO)) {
+        return cob_file_status(file, 47);
+    }
+    long long key = has_key ? cob_num_to_integer_trunc(key_num) : file->rel_cursor;
+    if (key < 1 || (unsigned long long)key > file->rel_max ||
+        file->rel_slots[(size_t)(key - 1)] == NULL) {
+        return cob_file_status(file, has_key ? 23 : 10);
+    }
+    memcpy(file->record, file->rel_slots[(size_t)(key - 1)], file->record_size);
+    file->rel_cursor = key + 1;
+    return cob_file_status(file, 0);
+}
+
+int cob_file_start_relative(CobFile *file, CobNum key_num, int relation) {
+    if (file->handle == NULL ||
+        (file->mode != COB_FILE_INPUT && file->mode != COB_FILE_IO)) {
+        return cob_file_status(file, 47);
+    }
+    long long candidate = cob_num_to_integer_trunc(key_num);
+    int descending = (relation == COB_START_LT || relation == COB_START_LE);
+    if (relation == COB_START_GT) ++candidate;
+    else if (relation == COB_START_LT) --candidate;
+    if (descending && (unsigned long long)candidate > file->rel_max) {
+        candidate = (long long)file->rel_max;
+    }
+    while (descending ? (candidate > 0)
+                      : (candidate >= 1 && (unsigned long long)candidate <= file->rel_max)) {
+        if (file->rel_slots[(size_t)(candidate - 1)] != NULL) {
+            file->rel_cursor = candidate;
+            return cob_file_status(file, 0);
+        }
+        if (relation == COB_START_EQ) break;
+        candidate += descending ? -1 : 1;
+    }
+    return cob_file_status(file, 23);
 }

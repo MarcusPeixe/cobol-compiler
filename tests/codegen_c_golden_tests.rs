@@ -6,7 +6,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use cobol_compiler::codegen::c;
+use cobol_compiler::codegen::{Subprogram, c, collect_static_calls, find_subprogram};
 use cobol_compiler::diagnostics::Diagnostic;
 use cobol_compiler::lexer::lex;
 use cobol_compiler::parser::parse;
@@ -464,34 +464,562 @@ fn test_wave1_control_flow() {
 }
 
 #[test]
-fn test_unimplemented_variants_are_diagnosed() {
-    for (fixture, message) in [
-        (
-            "codegen_test_file_duplicates.cob",
-            "alternate key WITH DUPLICATES",
-        ),
-        (
-            "codegen_test_indexed_sequential.cob",
-            "sequential READ of an indexed file",
-        ),
-        ("codegen_test_unsupported_picture.cob", "edited PICTURE"),
+fn test_control_flow_full() {
+    let source = generated_c("codegen_test_control_flow.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"TOTAL=0015\nSHOW COBOL   \nSHOW COBOL   \nTOTAL=0039\nNEG=-005\nTWO\nCOB\nBIG\n"
+    );
+}
+
+#[test]
+fn test_condition_names() {
+    let source = generated_c("codegen_test_condition_names.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"ACTIVE\nNOT CLOSED\nCLOSED\nPASS\nOR CONDITION\nSET 1\nSET 3\n\
+          CLOSED PASS\nX NOT PERFECT\n"
+    );
+}
+
+#[test]
+fn test_initialize() {
+    let source = generated_c("codegen_test_initialize.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"ALL=   00Q   00Q\nONE=   00Q   00X\nEDIT=   0\n"
+    );
+}
+
+#[test]
+fn test_text_to_numeric() {
+    let source = generated_c("codegen_test_text_to_numeric.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"NUMBER=-0012345\nWIDE=+12345678901234\nEDIT=[$123.45]\n"
+    );
+}
+
+#[test]
+fn test_computed_move() {
+    let source = generated_c("codegen_test_computed_move.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"ADD=7           \nDIVIDE=3.5         \nNEGATIVE=-3          \n"
+    );
+}
+
+#[test]
+fn test_wide_editing() {
+    let source = generated_c("codegen_test_wide_editing.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    let expected = format!(
+        "WIDE=[-{}12345678901234567890.00]!\nNARROW=[{}42.00]!\nLARGE-NARROW=[{}42]!\n",
+        " ".repeat(13),
+        " ".repeat(32),
+        " ".repeat(36)
+    );
+    assert_eq!(output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn test_wave2() {
+    let source = generated_c("codegen_c_test_wave2.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"REDEF=1240|12|40\n\
+          GRP=XY12|XY|12\n\
+          ALL=-----|ABABA\n\
+          SET88=Y|OK \n\
+          CLS1=OK\n\
+          CLS2=OK\n\
+          EVCLS=OK\n\
+          RM1=BC|DEF\n\
+          RM2=AQ DEF\n\
+          INIT=*   |009|*   009!\n\
+          CORR=Z12YES\n\
+          FIG=OK\n\
+          EVFIG=OK\n\
+          CM=[ 1,234.56] ST=[*1,234.56]\n\
+          FX=[$ 1,234.56] FC=[$1,234.56]\n\
+          B=[12 34] Z=[4500] D=[07/12/2026]\n\
+          FLT1=[  $5.25]\n\
+          FLT2=[$123.45]\n\
+          SGN1=[  +5] [  -5]\n\
+          SGN2=[  -5] [   5]\n"
+    );
+}
+
+#[test]
+fn test_divide_into() {
+    let source = generated_c("codegen_test_divide_into.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"RESULT=01,04\nSIZE ERROR\nAFTER=04\nGIVING=04\n"
+    );
+}
+
+#[test]
+fn test_string_unstring() {
+    let source = generated_c("codegen_test_string_unstring.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"[JOHN, SMITH         ]\nSTRING OVERFLOW\n[ABCDEF] 07\nUNSTRING OVERFLOW\n\
+          012|AB  |  |02\nCD  |    |04\nUNSTRING OVERFLOW 11\n"
+    );
+}
+
+#[test]
+fn test_search() {
+    let source = generated_c("codegen_test_search.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"FOUND 2 1\nEND 4\n");
+}
+
+#[test]
+fn test_search_all() {
+    let source = generated_c("codegen_test_search_all.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"FOUND=2\nMISSING\n");
+}
+
+#[test]
+fn test_search_all_subscript() {
+    let source = generated_c("codegen_test_search_all_subscript.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"FOUND=2\n");
+}
+
+#[test]
+fn test_inspect_multiple() {
+    let source = generated_c("codegen_test_inspect_multiple.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"PRIORITY=XYZQAA\nONCE=BCCBBB\nREGION=QAABZZ\nSNAPSHOT=123456\n"
+    );
+}
+
+#[test]
+fn test_inspect_variable() {
+    let source = generated_c("codegen_test_inspect_variable.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"TALLY=2\nAFTER=4\nMULTIPLE=XYXYZA\nSINGLE=XBXBBX\nCONVERT=XYXYYX\n"
+    );
+}
+
+#[test]
+fn test_inspect_invalid() {
+    let source = generated_c("codegen_test_inspect_invalid.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    for input in [
+        &b"1\n0\n1\n"[..],
+        &b"1\n5\n1\n"[..],
+        &b"0\n1\n1\n"[..],
+        &b"4\n2\n2\n"[..],
+        &b"1\n2\n1\n"[..],
     ] {
-        let output = compiler()
-            .args(["compile", "--target", "c"])
-            .arg(examples_dir().join(fixture))
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{fixture} unexpectedly succeeded");
-        assert!(
-            output.stdout.is_empty(),
-            "{fixture} generated partial output"
-        );
-        let stderr = escaped(&output.stderr);
-        assert!(
-            stderr.contains("cobol::codegen::unsupported") && stderr.contains(message),
-            "{fixture}: {stderr}"
-        );
+        let output = run(&executable, &directory, input);
+        assert!(!output.status.success(), "expected failure for {input:?}");
     }
+}
+
+#[test]
+fn test_accept_datetime() {
+    let source = generated_c("codegen_test_accept_datetime.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 6, "unexpected lines: {lines:?}");
+
+    let d6 = lines[0].strip_prefix("D6=").expect("D6=");
+    assert_eq!(d6.len(), 6);
+    assert!(d6.bytes().all(|b| b.is_ascii_digit()));
+
+    let d8 = lines[1].strip_prefix("D8=").expect("D8=");
+    assert_eq!(d8.len(), 8);
+    assert!(d8.bytes().all(|b| b.is_ascii_digit()));
+    let yyyy: u32 = d8[0..4].parse().unwrap();
+    let mm: u32 = d8[4..6].parse().unwrap();
+    let dd: u32 = d8[6..8].parse().unwrap();
+    assert!((2020..=2100).contains(&yyyy));
+    assert!((1..=12).contains(&mm));
+    assert!((1..=31).contains(&dd));
+    assert_eq!(d6, &d8[2..]);
+
+    let day5 = lines[2].strip_prefix("DAY5=").expect("DAY5=");
+    assert_eq!(day5.len(), 5);
+    let day7 = lines[3].strip_prefix("DAY7=").expect("DAY7=");
+    assert_eq!(day7.len(), 7);
+    assert_eq!(day5, &day7[2..]);
+    let ddd: u32 = day7[4..7].parse().unwrap();
+    assert!((1..=366).contains(&ddd));
+
+    let dow = lines[4].strip_prefix("DOW=").expect("DOW=");
+    assert_eq!(dow.len(), 1);
+    assert!(("1"..="7").contains(&dow));
+
+    let tm = lines[5].strip_prefix("TM=").expect("TM=");
+    assert_eq!(tm.len(), 8);
+    assert!(tm.bytes().all(|b| b.is_ascii_digit()));
+}
+
+#[test]
+fn test_wave4_shared() {
+    let source = generated_c("codegen_test_wave4.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        concat!(
+            "X9=DESCRICAO\n",
+            "MM=12\n",
+            "REV=09\n",
+            "ORD=066 MOD=002\n",
+            "IOD=00145732|00000001\n",
+            "R1=00124\n",
+            "R2=00123\n",
+            "WR=00000000403\n",
+            "WD=00000000062\n",
+            "CORR=Z12YES\n",
+            "OVF=YES\n",
+            "NOOVF=OK|15\n",
+            "E1=MINOR\n",
+            "E2=NOTNUM\n",
+            "PARA=START\n",
+        )
+        .as_bytes()
+    );
+}
+
+#[test]
+fn test_wave3() {
+    let source = generated_c("codegen_c_test_wave3.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"CMP-DZ=OK\n\
+          CMP-OV=OK|00\n\
+          CMP-POW=OK|09\n\
+          SUB=OK|08\n\
+          MUL=OK|16\n\
+          DIV=OK|04\n\
+          LOW=abcdef    \n\
+          UP=ABCDEF\n\
+          REV=fEdCbA\n\
+          ORD=OK|6|06\n\
+          MOD=+002 IOD=145732\n\
+          UNSTR=012|000|034\n\
+          DESC=3|B\n"
+    );
+}
+
+#[test]
+fn test_line_sequential() {
+    let source = generated_c("codegen_test_line_sequential.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"[ALPHA   ]\n[BETA    ]\n[GAMMA 12]\nEOF=10\n"
+    );
+    assert_eq!(
+        fs::read(directory.path().join("LINES.TXT")).unwrap(),
+        b"ALPHA   \nBETA    \nGAMMA 12\n"
+    );
+}
+
+#[test]
+fn test_write_advancing() {
+    let source = generated_c("codegen_test_write_advancing.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"STATUS=00\nINVALID=30\nINVALID-BEFORE=30\n");
+    assert_eq!(
+        fs::read(directory.path().join("ADVANCE.DAT")).unwrap(),
+        b"\n\nONE1TWO2\x0c\nEND3ZERO"
+    );
+}
+
+#[test]
+fn test_indexed_write_advancing() {
+    let source = generated_c("codegen_test_indexed_write_advancing.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        fs::read(directory.path().join("INDEX-ADVANCE.DAT")).unwrap(),
+        b"\n1A2B\n"
+    );
+}
+
+#[test]
+fn test_indexed_file() {
+    let source = generated_c("codegen_test_indexed_file.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"DUP-ID=22\nDUP-NAME=22\nFOUND=02DEF\nSTART=00\n\
+          NEXT=02DEF\nNEXT=03GHI\nEND=10\nLESS=02DEF\n\
+          MISSING=23\nALTERNATE=01ABC\n"
+    );
+    assert_eq!(
+        fs::read(directory.path().join("INDEX.DAT")).unwrap(),
+        b"01ABC02DEF03GHI"
+    );
+}
+
+#[test]
+fn test_duplicate_alternate_key() {
+    let source = generated_c("codegen_test_duplicate_alternate_key.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"FIRST-WRITE=00\nDUP-WRITE=02\nTHIRD-WRITE=02\nDUP-PRIMARY=22\n\
+          KEY=03ABC:02\nNEXT=01ABC:02\nNEXT=04ABC:00\nNEXT=02DEF:00\n\
+          END=10\nSTART=03ABC:02\nREOPEN-WRITE=02\n"
+    );
+    assert_eq!(
+        fs::read(directory.path().join("INDEX.DAT")).unwrap(),
+        b"03ABC01ABC02DEF04ABC05ABC"
+    );
+}
+
+#[test]
+fn test_signed_indexed_key() {
+    let source = generated_c("codegen_test_signed_indexed_key.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"ALT-DUP=02\nZERO-DUP=22\nORDER=-10\nORDER=-02\nORDER=+00\n\
+          ORDER=+01\nEND=10\nGREATER=+00\nLESS-EQUAL=-02\n\
+          ALT=-02:02\nALT-NEXT=+01:00\n"
+    );
+}
+
+#[test]
+fn test_relative_file() {
+    let source = generated_c("codegen_test_relative_file.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"READ=ONE\nREAD=TWO\nEND\nSTATUS=10\n");
+    assert_eq!(
+        fs::read(directory.path().join("RELATIVE.DAT")).unwrap(),
+        b"ONETWO"
+    );
+}
+
+#[test]
+fn test_relative_random() {
+    let source = generated_c("codegen_test_relative_random.cob");
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(output.stdout, b"NEXT=ONE\nREAD=TWO\nMISSING\nSTATUS=23\n");
+    assert_eq!(
+        fs::read(directory.path().join("RELATIVE-RANDOM.DAT")).unwrap(),
+        b"ONETWO"
+    );
+}
+
+#[test]
+fn test_indexed_sequential_and_duplicates_compile() {
+    for fixture in [
+        "codegen_test_file_duplicates.cob",
+        "codegen_test_indexed_sequential.cob",
+    ] {
+        let source = generated_c(fixture);
+        let directory = TestDirectory::new();
+        let _executable = compile_c(&directory, &source);
+    }
+}
+
+#[test]
+fn test_call_subprogram() {
+    let examples = examples_dir();
+    let analyze_source = |file_name: &Path| {
+        let source = fs::read_to_string(file_name).expect("cannot read source");
+        let mut source_map = SourceMap::default();
+        let file_id = source_map.add_file(file_name.display().to_string(), source);
+        let loader = FsLoader {
+            search_dirs: vec![examples.clone()],
+        };
+        let (logical_text, mut diagnostics) =
+            preprocess(&mut source_map, file_id, ReaderOptions::default(), &loader);
+        let (tokens, lexer_diagnostics) = lex(&logical_text);
+        diagnostics.extend(lexer_diagnostics);
+        let (program, parser_diagnostics) = parse(tokens);
+        diagnostics.extend(parser_diagnostics);
+        let (analyzed, semantic_diagnostics) = analyze(&program);
+        diagnostics.extend(semantic_diagnostics);
+        assert!(
+            !diagnostics.iter().any(Diagnostic::is_error),
+            "{diagnostics:?}"
+        );
+        analyzed
+    };
+
+    let main_analyzed = analyze_source(&examples.join("codegen_test_call_main.cob"));
+    let mut subprograms = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    visited.insert(
+        main_analyzed
+            .program
+            .identification_division
+            .program_id
+            .to_ascii_uppercase(),
+    );
+    let mut queue: std::collections::VecDeque<String> =
+        collect_static_calls(&main_analyzed.program)
+            .into_iter()
+            .collect();
+    while let Some(call_name) = queue.pop_front() {
+        let upper = call_name.to_ascii_uppercase();
+        if !visited.insert(upper.clone()) {
+            continue;
+        }
+        let Some(sub_path) = find_subprogram(std::slice::from_ref(&examples), &call_name) else {
+            continue;
+        };
+        let sub_analyzed = analyze_source(&sub_path);
+        for nested in collect_static_calls(&sub_analyzed.program) {
+            queue.push_back(nested);
+        }
+        subprograms.push(Subprogram {
+            call_name: upper,
+            analyzed: sub_analyzed,
+        });
+    }
+
+    let source = c::generate_with_subprograms(&main_analyzed, &subprograms).unwrap();
+    let directory = TestDirectory::new();
+    let executable = compile_c(&directory, &source);
+    let output = run(&executable, &directory, b"");
+    assert_success(&output);
+    assert_eq!(
+        output.stdout,
+        b"TEXT=UPDATE\nVAL=015\nKEEP=KEEP\nRET=042\nRC=42\n"
+    );
+
+    let cli_output = compiler()
+        .args(["compile", "--target", "c", "--run"])
+        .arg(examples.join("codegen_test_call_main.cob"))
+        .output()
+        .unwrap();
+    assert_success(&cli_output);
+    assert_eq!(
+        cli_output.stdout,
+        b"TEXT=UPDATE\nVAL=015\nKEEP=KEEP\nRET=042\nRC=42\n"
+    );
+}
+
+#[test]
+fn test_standalone_linkage_compiles() {
+    let source = generated_c("codegen_test_call_sub.cob");
+    let directory = TestDirectory::new();
+    let _executable = compile_c(&directory, &source);
+}
+
+#[test]
+fn test_unimplemented_variants_are_diagnosed() {
+    let (fixture, message) = (
+        "codegen_test_failure.cob",
+        "C code generation does not support this statement",
+    );
+    let output = compiler()
+        .args(["compile", "--target", "c"])
+        .arg(examples_dir().join(fixture))
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{fixture} unexpectedly succeeded");
+    assert!(
+        output.stdout.is_empty(),
+        "{fixture} generated partial output"
+    );
+    let stderr = escaped(&output.stderr);
+    assert!(
+        stderr.contains("cobol::codegen::unsupported") && stderr.contains(message),
+        "{fixture}: {stderr}"
+    );
 
     let parsed = compiler()
         .arg("parse")
@@ -663,7 +1191,7 @@ fn test_cli_compile_c() {
     fs::write(&output_path, b"unchanged").unwrap();
     let unsupported = compiler()
         .args(["compile", "--target", "c"])
-        .arg(examples_dir().join("codegen_test_unsupported.cob"))
+        .arg(examples_dir().join("codegen_test_failure.cob"))
         .arg("-o")
         .arg(&output_path)
         .output()

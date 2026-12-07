@@ -40,8 +40,8 @@ fn escapes_c_strings_without_changing_their_bytes() {
 
 #[test]
 fn rejects_unsupported_statements_with_a_source_span() {
-    let program = analyzed_fixture("codegen_test_unsupported.cob");
-    let diagnostics = generate(&program).expect_err("INITIALIZE is not supported");
+    let program = analyzed_fixture("codegen_test_failure.cob");
+    let diagnostics = generate(&program).expect_err("external CALL is not supported");
     assert!(diagnostics.iter().any(
         |diagnostic| diagnostic.code == "cobol::codegen::unsupported" && diagnostic.span.is_some()
     ));

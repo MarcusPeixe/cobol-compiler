@@ -7,9 +7,9 @@ Volatile project state. Rules and decisions are in [AGENTS.md](AGENTS.md); updat
 | 1. Lexer (with fixed-format reader and `COPY` preprocessor) | Done (unit tests, Area A/B warnings, 8 `insta` golden tests over the 7 examples and `lexer_test_failure.cob`) |
 | 2. Parser | Done (32 file-based golden tests using `insta`; full AST pretty-printing; all `prog001`–`prog007` parse cleanly) |
 | 3. Semantic analysis | Done (8 semantic checks plus deeper checks; `analyze` CLI; 20 golden tests via `insta` snapshots) |
-| 4. Code generation | Done for the spec and examples on MIPS (`src/codegen/mips/`, 85 tests); C11 backend integrated under `src/codegen/c/` via `--target c` (`prog001`–`prog007` plus Wave 1 control flow/sections/`PERFORM`/`EVALUATE ALSO` compile and run; 19 C integration tests); static whole-program `CALL` linking (MIPS); `compile` CLI |
+| 4. Code generation | Done for the spec and examples on MIPS (`src/codegen/mips/`, 85 tests) and C11 (`src/codegen/c/`, 48 tests) via `--target mips\|c` (`prog001`–`prog007`, Wave 1–5 full feature parity including static whole-program `CALL` linking, `LINKAGE SECTION`, file I/O parity, 57/82 `cobol-tests/*.cbl` on both backends); `compile` CLI |
 
-Test totals: 164 library unit tests, 8 lexer golden, 32 parser golden, 20 semantic golden, 85 MIPS codegen, 19 C codegen (`cargo test`).
+Test totals: 164 library unit tests, 8 lexer golden, 32 parser golden, 20 semantic golden, 85 MIPS codegen, 48 C codegen, 2 `cobol-tests` corpus regression (`cargo test`).
 
 ## Deliverables
 
@@ -29,7 +29,7 @@ Test totals: 164 library unit tests, 8 lexer golden, 32 parser golden, 20 semant
 - MARS does not distinguish missing files from other open failures: a failed `OPEN INPUT`/`I-O` is reported as `35`, any other failed open as `30`.
 - `prog007` was patched (with approval, pending discussion with the professor) to reopen its key file `OUTPUT` before writing it and reopen a newly created data file `I-O`, so lookups work on the first run too.
 - Nested wide arithmetic has a 512-digit intermediate precision limit; other arithmetic uses 32-bit scaled integers (about 9 digits). Exponentiation in wide expressions needs an integer exponent.
-- The C11 backend (`src/codegen/c/`) currently targets the core spec, `prog001`–`prog007`, and Wave 1 control flow (`GO TO`, `SECTION`s, `EXIT PARAGRAPH`, all `PERFORM` forms, `EXIT PERFORM [CYCLE]`, `EVALUATE ... ALSO`); newer MIPS/frontend features (`REDEFINES` overlays, level-88s, class conditions, `STRING`/`UNSTRING`, `LINE SEQUENTIAL`, `RELATIVE` files, `CALL`/`LINKAGE`, `MOVE CORRESPONDING`, `ROUNDED`, `NOT ON SIZE ERROR`, `ACCEPT FROM`, additional `FUNCTION`s, reference modification, `VALUE ALL`, `INITIALIZE`, `SEARCH ALL`) report `cobol::codegen::unsupported` until ported.
+- The C11 backend (`src/codegen/c/`) has reached full feature parity with MIPS across all five waves (`prog001`–`prog007`, Wave 1 control flow, Wave 2 data/conditions/`MOVE`, Wave 3 arithmetic/`STRING`/`UNSTRING`/`SEARCH ALL`/`INSPECT`/intrinsics/`ACCEPT FROM`, Wave 4 file I/O parity, and Wave 5 static `CALL`/`LINKAGE SECTION`/`EXIT PROGRAM`/`GOBACK`/`RETURN-CODE`, compiling 57/82 `cobol-tests/*.cbl` identically to MIPS). Only external/dynamic `CALL` targets report `cobol::codegen::unsupported` (matching MIPS).
 
 ## Open questions
 
