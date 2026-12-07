@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Context;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use cobol_compiler::diagnostics::Diagnostic;
 use cobol_compiler::lexer::lex;
@@ -18,47 +18,38 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Args)]
+struct SourceArgs {
+    file: PathBuf,
+    /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
+    #[arg(short = 'I', long = "include", value_name = "DIR")]
+    include: Vec<PathBuf>,
+    /// Compile lines with 'D' in column 7 instead of skipping them.
+    #[arg(long)]
+    debug_lines: bool,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Preprocess and tokenize a source file, printing one token per line.
     Lex {
-        file: PathBuf,
-        /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
-        #[arg(short = 'I', long = "include", value_name = "DIR")]
-        include: Vec<PathBuf>,
-        /// Compile lines with 'D' in column 7 instead of skipping them.
-        #[arg(long)]
-        debug_lines: bool,
+        #[command(flatten)]
+        source: SourceArgs,
     },
     /// Parse a source file and print the abstract syntax tree.
     Parse {
-        file: PathBuf,
-        /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
-        #[arg(short = 'I', long = "include", value_name = "DIR")]
-        include: Vec<PathBuf>,
-        /// Compile lines with 'D' in column 7 instead of skipping them.
-        #[arg(long)]
-        debug_lines: bool,
+        #[command(flatten)]
+        source: SourceArgs,
     },
     /// Perform semantic analysis on a source file.
     Analyze {
-        file: PathBuf,
-        /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
-        #[arg(short = 'I', long = "include", value_name = "DIR")]
-        include: Vec<PathBuf>,
-        /// Compile lines with 'D' in column 7 instead of skipping them.
-        #[arg(long)]
-        debug_lines: bool,
+        #[command(flatten)]
+        source: SourceArgs,
     },
     /// Compile a source file to MIPS assembly for the MARS simulator.
     Compile {
-        file: PathBuf,
-        /// Directory to search for COPY books (repeatable). The source file's own directory is always searched first.
-        #[arg(short = 'I', long = "include", value_name = "DIR")]
-        include: Vec<PathBuf>,
-        /// Compile lines with 'D' in column 7 instead of skipping them.
-        #[arg(long)]
-        debug_lines: bool,
+        #[command(flatten)]
+        source: SourceArgs,
         /// Write the assembly to this file instead of stdout.
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
@@ -70,28 +61,30 @@ enum Command {
 
 fn main() -> anyhow::Result<ExitCode> {
     match Cli::parse().command {
-        Command::Lex {
-            file,
-            include,
-            debug_lines,
-        } => run_lex(&file, include, debug_lines),
-        Command::Parse {
-            file,
-            include,
-            debug_lines,
-        } => run_parse(&file, include, debug_lines),
-        Command::Analyze {
-            file,
-            include,
-            debug_lines,
-        } => run_analyze(&file, include, debug_lines),
+        Command::Lex { source } => run_lex(&source.file, source.include, source.debug_lines),
+        Command::Parse { source } => run_parse(&source.file, source.include, source.debug_lines),
+        Command::Analyze { source } => {
+            run_analyze(&source.file, source.include, source.debug_lines)
+        }
         Command::Compile {
-            file,
-            include,
-            debug_lines,
+            source,
             output,
             run,
-        } => run_compile(&file, include, debug_lines, output.as_deref(), run),
+        } => run_compile(
+            &source.file,
+            source.include,
+            source.debug_lines,
+            output.as_deref(),
+            run,
+        ),
+    }
+}
+
+fn exit_code(failed: bool) -> ExitCode {
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 
@@ -176,11 +169,7 @@ fn run_compile(
         if output.is_none() {
             let _ = std::fs::remove_file(&asm_path);
         }
-        return Ok(if status.success() {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        });
+        return Ok(exit_code(!status.success()));
     }
     match output {
         Some(out) => std::fs::write(out, &assembly)
@@ -210,11 +199,7 @@ fn run_lex(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Res
     for diagnostic in diagnostics {
         eprintln!("{:?}", diagnostic.into_report(&map));
     }
-    Ok(if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+    Ok(exit_code(failed))
 }
 
 fn run_parse(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::Result<ExitCode> {
@@ -233,11 +218,7 @@ fn run_parse(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow::R
     for diagnostic in diagnostics {
         eprintln!("{:?}", diagnostic.into_report(&map));
     }
-    Ok(if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+    Ok(exit_code(failed))
 }
 
 fn print_ast(program: &cobol_compiler::parser::Program) {
@@ -279,9 +260,5 @@ fn run_analyze(path: &Path, include: Vec<PathBuf>, debug_lines: bool) -> anyhow:
         }
     }
 
-    Ok(if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+    Ok(exit_code(failed))
 }
