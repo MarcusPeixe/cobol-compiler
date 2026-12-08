@@ -97,6 +97,11 @@ impl Scanner<'_> {
                 b'-' => self.symbol(TokenKind::Minus, 1),
                 b'/' => self.symbol(TokenKind::Slash, 1),
                 b'=' => self.symbol(TokenKind::Eq, 1),
+                b'*' if self.peek(1) == Some(b'>') => {
+                    while self.peek(0).is_some_and(|b| b != b'\n') {
+                        self.pos += 1;
+                    }
+                }
                 b'*' if self.peek(1) == Some(b'*') => self.symbol(TokenKind::Power, 2),
                 b'*' => self.symbol(TokenKind::Star, 1),
                 b'<' if self.peek(1) == Some(b'=') => self.symbol(TokenKind::LtEq, 2),

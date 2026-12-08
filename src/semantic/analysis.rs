@@ -3,9 +3,10 @@ use std::collections::{HashMap, HashSet};
 use crate::diagnostics::Diagnostic;
 use crate::parser::{
     BinaryOperator, Condition, DataItem, EvaluateChoice, Expression, FileDescription,
-    InspectRegion, IoHandlers, Literal, PerformStatement, Program, Statement,
+    InitializeCategory, InspectRegion, IoHandlers, Literal, PerformStatement, Program, SetKind,
+    Statement,
 };
-use crate::source::Span;
+use crate::source::{FileId, Span};
 
 use super::errors;
 use super::layout::{StorageLayout, compute_layout, picture_info};
@@ -85,7 +86,8 @@ impl<'a> SemanticAnalyzer<'a> {
 
     fn matching_data_items(&self, name: &str) -> Vec<Symbol> {
         let (base_name, qualifiers) = split_qualified_name(name);
-        self.symbol_table
+        let mut matches: Vec<Symbol> = self
+            .symbol_table
             .lookup_all(base_name, Scope::Global)
             .iter()
             .filter(|symbol| {
@@ -95,7 +97,22 @@ impl<'a> SemanticAnalyzer<'a> {
                 ) && qualifiers_match(&symbol.qualifiers, &qualifiers)
             })
             .cloned()
-            .collect()
+            .collect();
+        if matches.is_empty()
+            && qualifiers.is_empty()
+            && base_name.eq_ignore_ascii_case("RETURN-CODE")
+        {
+            matches.push(Symbol {
+                name: "RETURN-CODE".to_string(),
+                qualifiers: Vec::new(),
+                span: Span::new(FileId(0), 0, 0),
+                data_type: DataType::Numeric,
+                kind: SymbolKind::DataItem,
+                level: 77,
+                scope: Scope::Global,
+            });
+        }
+        matches
     }
 
     fn unique_data_item(&self, name: &str) -> Option<Symbol> {
@@ -130,6 +147,11 @@ impl<'a> SemanticAnalyzer<'a> {
             }
             if let Some(working_storage) = &data_division.working_storage_section {
                 for item in &working_storage.data_items {
+                    self.declare_data_item(item, 0, None, &[], &[]);
+                }
+            }
+            if let Some(linkage) = &data_division.linkage_section {
+                for item in &linkage.data_items {
                     self.declare_data_item(item, 0, None, &[], &[]);
                 }
             }
@@ -173,6 +195,7 @@ impl<'a> SemanticAnalyzer<'a> {
         parents: &[String],
         parent_bounds: &[usize],
     ) {
+        let is_filler = item.name.eq_ignore_ascii_case("FILLER");
         let depth = parent_depth + usize::from(item.occurs.is_some());
         let mut table_bounds = parent_bounds.to_vec();
         if let Some(bound) = item
@@ -188,28 +211,34 @@ impl<'a> SemanticAnalyzer<'a> {
             .rev()
             .map(|parent| parent.to_ascii_uppercase())
             .collect();
-        self.items
-            .entry((item.name.to_ascii_uppercase(), qualifiers.clone()))
-            .or_insert(ItemInfo {
-                table_depth: depth,
-                table_bounds: table_bounds.clone(),
-                file: file.map(str::to_string),
-            });
         let data_type = item
             .picture
             .as_deref()
             .map(parse_picture)
             .unwrap_or(DataType::Alphanumeric);
-        self.declare(Symbol {
-            name: item.name.to_ascii_uppercase(),
-            qualifiers: qualifiers.clone(),
-            span: item.span,
-            data_type,
-            kind: SymbolKind::DataItem,
-            level: item.level,
-            scope: Scope::Global,
-        });
-        let mut condition_qualifiers = vec![item.name.to_ascii_uppercase()];
+        if !is_filler {
+            self.items
+                .entry((item.name.to_ascii_uppercase(), qualifiers.clone()))
+                .or_insert(ItemInfo {
+                    table_depth: depth,
+                    table_bounds: table_bounds.clone(),
+                    file: file.map(str::to_string),
+                });
+            self.declare(Symbol {
+                name: item.name.to_ascii_uppercase(),
+                qualifiers: qualifiers.clone(),
+                span: item.span,
+                data_type,
+                kind: SymbolKind::DataItem,
+                level: item.level,
+                scope: Scope::Global,
+            });
+        }
+        let mut condition_qualifiers = if is_filler {
+            Vec::new()
+        } else {
+            vec![item.name.to_ascii_uppercase()]
+        };
         condition_qualifiers.extend(qualifiers.iter().cloned());
         for condition_name in &item.condition_names {
             self.declare(Symbol {
@@ -234,7 +263,9 @@ impl<'a> SemanticAnalyzer<'a> {
             });
         }
         let mut child_parents = parents.to_vec();
-        child_parents.push(item.name.clone());
+        if !is_filler {
+            child_parents.push(item.name.clone());
+        }
         for child in &item.children {
             self.declare_data_item(child, depth, file, &child_parents, &table_bounds);
         }
@@ -280,14 +311,22 @@ impl<'a> SemanticAnalyzer<'a> {
             if let Some(working_storage) = &data_division.working_storage_section {
                 self.validate_data_items(&working_storage.data_items);
             }
+            if let Some(linkage) = &data_division.linkage_section {
+                self.validate_data_items(&linkage.data_items);
+            }
         }
         self.validate_file_controls();
 
         if let Some(procedure_division) = &self.program.procedure_division {
+            for param in &procedure_division.using {
+                self.resolve_data_item(param, procedure_division.span);
+            }
+            self.validate_block(&procedure_division.statements);
+            for section in &procedure_division.sections {
+                self.validate_block(&section.statements);
+            }
             for paragraph in &procedure_division.paragraphs {
-                for statement in &paragraph.statements {
-                    self.validate_statement(statement);
-                }
+                self.validate_block(&paragraph.statements);
             }
         }
     }
@@ -461,6 +500,15 @@ impl<'a> SemanticAnalyzer<'a> {
                 }
             }
             Literal::FigurativeConstant(..) => {}
+            Literal::All(text, span) => {
+                if text.is_empty()
+                    || (info.data_type == DataType::Numeric
+                        && !text.chars().all(|c| c.is_ascii_digit()))
+                {
+                    self.diagnostics
+                        .push(errors::value_type_mismatch(&item.name, *span));
+                }
+            }
         }
     }
 
@@ -488,6 +536,8 @@ impl<'a> SemanticAnalyzer<'a> {
             Statement::Compute(compute_statement) => {
                 self.check_numeric_expression(&compute_statement.target);
                 self.check_numeric_expression(&compute_statement.expression);
+                self.validate_block(&compute_statement.on_size_error);
+                self.validate_block(&compute_statement.not_on_size_error);
             }
             Statement::Display(display_statement) => {
                 for item in &display_statement.items {
@@ -572,9 +622,8 @@ impl<'a> SemanticAnalyzer<'a> {
                 {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Subtract(statement) => {
                 for expression in statement
@@ -585,18 +634,16 @@ impl<'a> SemanticAnalyzer<'a> {
                 {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Multiply(statement) => {
                 self.check_numeric_expression(&statement.factor);
                 for expression in statement.by.iter().chain(&statement.giving) {
                     self.check_numeric_expression(expression);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::Divide(statement) => {
                 self.check_numeric_expression(&statement.dividend);
@@ -610,20 +657,51 @@ impl<'a> SemanticAnalyzer<'a> {
                 if let Some(remainder) = &statement.remainder {
                     self.check_numeric_expression(remainder);
                 }
-                for nested in &statement.on_size_error {
-                    self.validate_statement(nested);
-                }
+                self.validate_block(&statement.on_size_error);
+                self.validate_block(&statement.not_on_size_error);
             }
             Statement::GoTo(go_to) => self.check_paragraph(&go_to.target, go_to.span),
             Statement::StopRun(_)
+            | Statement::Goback(_)
+            | Statement::ExitProgram(_)
+            | Statement::ExitParagraph(_)
             | Statement::Continue(_)
             | Statement::Exit(_)
+            | Statement::ExitPerform { .. }
             | Statement::Paragraph(_, _) => {}
             Statement::Set(statement) => {
-                for target in &statement.targets {
-                    self.check_numeric_expression(target);
+                if statement.kind == SetKind::To
+                    && matches!(
+                        &statement.value,
+                        Expression::FigurativeConstant(word, _) if word == "TRUE"
+                    )
+                {
+                    for target in &statement.targets {
+                        match target {
+                            Expression::Identifier(name, span) => {
+                                self.validate_condition_name_ref(name, &[], *span);
+                            }
+                            Expression::Subscript {
+                                name,
+                                indices,
+                                span,
+                            } => {
+                                self.validate_condition_name_ref(name, indices, *span);
+                            }
+                            other => {
+                                self.diagnostics.push(errors::not_a_condition_name(
+                                    &format_expression_name(other),
+                                    expression_span(other),
+                                ));
+                            }
+                        }
+                    }
+                } else {
+                    for target in &statement.targets {
+                        self.check_numeric_expression(target);
+                    }
+                    self.check_numeric_expression(&statement.value);
                 }
-                self.check_numeric_expression(&statement.value);
             }
             Statement::Search(statement) => {
                 self.validate_search_table(&statement.table);
@@ -748,6 +826,18 @@ impl<'a> SemanticAnalyzer<'a> {
             Statement::Initialize(statement) => {
                 for target in &statement.targets {
                     self.expression_type(target);
+                }
+                for rep in &statement.replacing {
+                    match rep.category {
+                        InitializeCategory::Numeric | InitializeCategory::NumericEdited => {
+                            self.check_numeric_expression(&rep.value);
+                        }
+                        InitializeCategory::Alphabetic
+                        | InitializeCategory::Alphanumeric
+                        | InitializeCategory::AlphanumericEdited => {
+                            self.expression_type(&rep.value);
+                        }
+                    }
                 }
             }
             Statement::Call(statement) => {
@@ -876,7 +966,7 @@ impl<'a> SemanticAnalyzer<'a> {
                 length,
                 span,
             } => {
-                self.check_operand_type(base, "text");
+                self.expression_type(base);
                 self.check_numeric_expression(start);
                 if let Some(length) = length {
                     self.check_numeric_expression(length);
@@ -903,7 +993,13 @@ impl<'a> SemanticAnalyzer<'a> {
                     .iter()
                     .map(|argument| self.expression_type(argument))
                     .collect::<Vec<_>>();
-                if name == "UPPER-CASE" {
+                if name.eq_ignore_ascii_case("LENGTH")
+                    || name.eq_ignore_ascii_case("ORD")
+                    || name.eq_ignore_ascii_case("MOD")
+                    || name.eq_ignore_ascii_case("INTEGER-OF-DATE")
+                {
+                    Some(DataType::Numeric)
+                } else if name.eq_ignore_ascii_case("UPPER-CASE") {
                     argument_types
                         .first()
                         .copied()
@@ -1142,51 +1238,10 @@ impl<'a> SemanticAnalyzer<'a> {
                 indices,
                 span,
             } => {
-                let (base_name, qualifiers) = split_qualified_name(name);
-                let candidates = self.symbol_table.lookup_all(base_name, Scope::Global);
-                let is_other_symbol = candidates
-                    .iter()
-                    .any(|symbol| symbol.kind != SymbolKind::ConditionName);
-                let matches: Vec<_> = candidates
-                    .iter()
-                    .filter(|symbol| {
-                        symbol.kind == SymbolKind::ConditionName
-                            && qualifiers_match(&symbol.qualifiers, &qualifiers)
-                    })
-                    .cloned()
-                    .collect();
-                let symbol = match matches.as_slice() {
-                    [symbol] => symbol,
-                    [] if is_other_symbol => {
-                        self.diagnostics
-                            .push(errors::not_a_condition_name(name, *span));
-                        return;
-                    }
-                    [] => {
-                        self.diagnostics
-                            .push(errors::undefined_identifier(name, *span));
-                        return;
-                    }
-                    _ => {
-                        self.diagnostics
-                            .push(errors::ambiguous_identifier(name, *span));
-                        return;
-                    }
-                };
-                let parent = symbol.qualifiers.join(" OF ");
-                if indices.is_empty() {
-                    let depth = self.item_info(&parent).map_or(0, |info| info.table_depth);
-                    if depth != 0 {
-                        self.diagnostics
-                            .push(errors::subscript_count(name, depth, 0, *span));
-                    }
-                } else {
-                    self.expression_type(&Expression::Subscript {
-                        name: parent,
-                        indices: indices.clone(),
-                        span: *span,
-                    });
-                }
+                self.validate_condition_name_ref(name, indices, *span);
+            }
+            Condition::Class { operand, .. } => {
+                self.expression_type(operand);
             }
             Condition::Relation { left, right, .. } => {
                 let left_type = self.expression_type(left);
@@ -1198,6 +1253,54 @@ impl<'a> SemanticAnalyzer<'a> {
                 self.validate_condition(right);
             }
             Condition::Not { condition, .. } => self.validate_condition(condition),
+        }
+    }
+
+    fn validate_condition_name_ref(&mut self, name: &str, indices: &[Expression], span: Span) {
+        let (base_name, qualifiers) = split_qualified_name(name);
+        let candidates = self.symbol_table.lookup_all(base_name, Scope::Global);
+        let is_other_symbol = candidates
+            .iter()
+            .any(|symbol| symbol.kind != SymbolKind::ConditionName);
+        let matches: Vec<_> = candidates
+            .iter()
+            .filter(|symbol| {
+                symbol.kind == SymbolKind::ConditionName
+                    && qualifiers_match(&symbol.qualifiers, &qualifiers)
+            })
+            .cloned()
+            .collect();
+        let symbol = match matches.as_slice() {
+            [symbol] => symbol,
+            [] if is_other_symbol => {
+                self.diagnostics
+                    .push(errors::not_a_condition_name(name, span));
+                return;
+            }
+            [] => {
+                self.diagnostics
+                    .push(errors::undefined_identifier(name, span));
+                return;
+            }
+            _ => {
+                self.diagnostics
+                    .push(errors::ambiguous_identifier(name, span));
+                return;
+            }
+        };
+        let parent = symbol.qualifiers.join(" OF ");
+        if indices.is_empty() {
+            let depth = self.item_info(&parent).map_or(0, |info| info.table_depth);
+            if depth != 0 {
+                self.diagnostics
+                    .push(errors::subscript_count(name, depth, 0, span));
+            }
+        } else {
+            self.expression_type(&Expression::Subscript {
+                name: parent,
+                indices: indices.to_vec(),
+                span,
+            });
         }
     }
 }
@@ -1247,7 +1350,17 @@ fn is_arithmetic_operator(operator: BinaryOperator) -> bool {
 }
 
 fn expression_span(expression: &Expression) -> Span {
-    expression.span()
+    match expression {
+        Expression::Identifier(_, span)
+        | Expression::NumericLiteral(_, span)
+        | Expression::StringLiteral(_, span)
+        | Expression::FigurativeConstant(_, span) => *span,
+        Expression::Subscript { span, .. }
+        | Expression::RefMod { span, .. }
+        | Expression::FunctionCall { span, .. }
+        | Expression::BinaryOp { span, .. }
+        | Expression::UnaryOp { span, .. } => *span,
+    }
 }
 
 fn expression_name(expression: &Expression) -> Option<&str> {

@@ -1,0 +1,54 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[1];
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+}
+
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
+
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 1) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
+    cob_display("Hello world", 11);
+    cob_display("\n", 1);
+    cob_display("Enio Basso - 2", 14);
+    cob_display("\n", 1);
+    exit(EXIT_SUCCESS);
+    return -1;
+}
+
+int main(void) {
+    cob_initialize();
+    cob_run(0, -1);
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+Hello world
+Enio Basso - 2

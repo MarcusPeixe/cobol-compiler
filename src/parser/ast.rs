@@ -32,6 +32,14 @@ pub struct ConfigurationSection {
     pub span: Span,
     pub source_computer: Option<ComputerDescription>,
     pub object_computer: Option<ComputerDescription>,
+    pub special_names: Option<SpecialNames>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpecialNames {
+    pub span: Span,
+    pub decimal_point_is_comma: bool,
+    pub clauses: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +80,7 @@ pub struct DataDivision {
     pub span: Span,
     pub file_section: Option<FileSection>,
     pub working_storage_section: Option<WorkingStorageSection>,
+    pub linkage_section: Option<LinkageSection>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,17 +110,31 @@ pub struct WorkingStorageSection {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct LinkageSection {
+    pub span: Span,
+    pub data_items: Vec<DataItem>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DataItem {
     pub span: Span,
     pub level: u8,
     pub name: String,
     pub picture: Option<String>,
+    pub usage: Option<String>,
     pub value: Option<Literal>,
     pub occurs: Option<String>,
+    pub occurs_keys: Vec<OccursKey>,
     pub indexed_by: Vec<String>,
     pub redefines: Option<String>,
     pub condition_names: Vec<ConditionName>,
     pub children: Vec<DataItem>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OccursKey {
+    pub ascending: bool,
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,11 +155,14 @@ pub enum Literal {
     Numeric(String, Span),
     String(String, Span),
     FigurativeConstant(String, Span),
+    All(String, Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcedureDivision {
     pub span: Span,
+    pub using: Vec<String>,
+    pub statements: Vec<Statement>,
     pub paragraphs: Vec<Paragraph>,
     pub sections: Vec<ProcedureSection>,
 }
@@ -145,6 +171,7 @@ pub struct ProcedureDivision {
 pub struct ProcedureSection {
     pub span: Span,
     pub name: String,
+    pub statements: Vec<Statement>,
     pub paragraphs: Vec<Paragraph>,
 }
 
@@ -168,10 +195,21 @@ pub enum Statement {
     Multiply(MultiplyStatement),
     Divide(DivideStatement),
     StopRun(Span),
+    /// `GOBACK`: returns from a called subprogram or terminates the main program.
+    Goback(Span),
+    /// `EXIT PROGRAM`: returns from a called subprogram (no-op in the main program).
+    ExitProgram(Span),
     /// `CONTINUE`: no operation.
     Continue(Span),
     /// `EXIT`: no operation; marks the end point of a paragraph.
     Exit(Span),
+    /// `EXIT PARAGRAPH`: exits the currently executing paragraph/section.
+    ExitParagraph(Span),
+    /// `EXIT PERFORM [CYCLE]`: exits or restarts the enclosing inline `PERFORM` loop.
+    ExitPerform {
+        cycle: bool,
+        span: Span,
+    },
     GoTo(GoToStatement),
     Paragraph(String, Span),
     Set(SetStatement),
@@ -256,6 +294,22 @@ pub struct UnstringTarget {
 pub struct InitializeStatement {
     pub span: Span,
     pub targets: Vec<Expression>,
+    pub replacing: Vec<InitializeReplacing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitializeCategory {
+    Alphabetic,
+    Alphanumeric,
+    Numeric,
+    AlphanumericEdited,
+    NumericEdited,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitializeReplacing {
+    pub category: InitializeCategory,
+    pub value: Expression,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +489,7 @@ pub struct AddStatement {
     pub giving: bool,
     pub giving_targets: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -444,6 +499,7 @@ pub struct SubtractStatement {
     pub from: Vec<Expression>,
     pub giving: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -453,6 +509,7 @@ pub struct MultiplyStatement {
     pub by: Vec<Expression>,
     pub giving: Vec<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -465,11 +522,13 @@ pub struct DivideStatement {
     pub giving: Vec<Expression>,
     pub remainder: Option<Expression>,
     pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveStatement {
     pub span: Span,
+    pub corresponding: bool,
     pub source: Expression,
     pub targets: Vec<Expression>,
 }
@@ -478,7 +537,10 @@ pub struct MoveStatement {
 pub struct ComputeStatement {
     pub span: Span,
     pub target: Expression,
+    pub rounded: bool,
     pub expression: Expression,
+    pub on_size_error: Vec<Statement>,
+    pub not_on_size_error: Vec<Statement>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -494,10 +556,21 @@ pub enum DisplayItem {
     String(String, Span),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptFrom {
+    Date,
+    DateYyyyMmDd,
+    Day,
+    DayYyyyDdd,
+    DayOfWeek,
+    Time,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AcceptStatement {
     pub span: Span,
     pub target: Expression,
+    pub from: Option<AcceptFrom>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -633,12 +706,26 @@ pub enum UnaryOperator {
     Minus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassKind {
+    Numeric,
+    Alphabetic,
+    AlphabeticLower,
+    AlphabeticUpper,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Condition {
     /// A level-88 condition-name, optionally subscripted when it belongs to a table.
     ConditionName {
         name: String,
         indices: Vec<Expression>,
+        span: Span,
+    },
+    Class {
+        operand: Expression,
+        class: ClassKind,
+        negated: bool,
         span: Span,
     },
     Relation {
@@ -661,32 +748,4 @@ pub enum Condition {
         condition: Box<Condition>,
         span: Span,
     },
-}
-
-impl Expression {
-    pub fn span(&self) -> Span {
-        match self {
-            Expression::Identifier(_, span)
-            | Expression::NumericLiteral(_, span)
-            | Expression::StringLiteral(_, span)
-            | Expression::FigurativeConstant(_, span)
-            | Expression::Subscript { span, .. }
-            | Expression::RefMod { span, .. }
-            | Expression::FunctionCall { span, .. }
-            | Expression::BinaryOp { span, .. }
-            | Expression::UnaryOp { span, .. } => *span,
-        }
-    }
-}
-
-impl Condition {
-    pub fn span(&self) -> Span {
-        match self {
-            Condition::ConditionName { span, .. }
-            | Condition::Relation { span, .. }
-            | Condition::And { span, .. }
-            | Condition::Or { span, .. }
-            | Condition::Not { span, .. } => *span,
-        }
-    }
 }

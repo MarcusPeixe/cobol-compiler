@@ -1,0 +1,71 @@
+---
+source: tests/semantic_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: FILLER-TEST
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-RAW
+        PIC: X(10)
+        VALUE: "2026-12-06"
+      DataItem (level 1): WS-DATE
+        REDEFINES: WS-RAW
+        DataItem (level 5): WS-YEAR
+          PIC: X(4)
+        DataItem (level 5): FILLER
+          PIC: X(1)
+        DataItem (level 5): WS-MONTH
+          PIC: X(2)
+        DataItem (level 5): FILLER
+          PIC: X(1)
+        DataItem (level 5): WS-DAY
+          PIC: X(2)
+      DataItem (level 1): WS-BANNER
+        DataItem (level 5): FILLER
+          PIC: X(3)
+          VALUE: ">> "
+        DataItem (level 5): WS-MSG
+          PIC: X(4)
+          VALUE: "DONE"
+        DataItem (level 5): FILLER
+          PIC: X(3)
+          VALUE: " <<"
+  ProcedureDivision
+    Paragraph: MAIN
+      [0] DISPLAY
+            WS-YEAR
+            "/"
+            WS-MONTH
+            "/"
+            WS-DAY
+      [1] DISPLAY
+            WS-BANNER
+      [2] STOP RUN
+
+SYMBOL TABLE:
+  MAIN: Paragraph
+  WS-BANNER: DataItem (Alphanumeric, level 1)
+  WS-DATE: DataItem (Alphanumeric, level 1)
+  WS-DAY OF WS-DATE: DataItem (Alphanumeric, level 5)
+  WS-MONTH OF WS-DATE: DataItem (Alphanumeric, level 5)
+  WS-MSG OF WS-BANNER: DataItem (Alphanumeric, level 5)
+  WS-RAW: DataItem (Alphanumeric, level 1)
+  WS-YEAR OF WS-DATE: DataItem (Alphanumeric, level 5)
+
+STORAGE LAYOUT:
+WORKING-STORAGE (20 bytes)
+  WS-RAW @0 size=10
+  WS-DATE @0 size=10
+    WS-YEAR @0 size=4
+    FILLER @4 size=1
+    WS-MONTH @5 size=2
+    FILLER @7 size=1
+    WS-DAY @8 size=2
+  WS-BANNER @10 size=10
+    FILLER @10 size=3
+    WS-MSG @13 size=4
+    FILLER @17 size=3
+
+DIAGNOSTICS:

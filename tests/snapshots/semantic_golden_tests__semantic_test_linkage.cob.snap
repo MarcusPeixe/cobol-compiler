@@ -1,0 +1,54 @@
+---
+source: tests/semantic_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: SEMLINK
+  DataDivision
+    WorkingStorageSection
+      DataItem (level 1): WS-CODE
+        PIC: 9(4)
+        VALUE: ZEROS
+    LinkageSection
+      DataItem (level 1): LNK-REC
+        DataItem (level 5): LNK-NUM
+          PIC: 9(3)
+        DataItem (level 5): LNK-STR
+          PIC: X(5)
+  ProcedureDivision
+    Using: LNK-REC
+    [0] ADD
+          operands: 1
+          to: LNK-NUM
+    [1] MOVE
+          from: "OK"
+          to: LNK-STR
+    [2] MOVE
+          from: 7
+          to: RETURN-CODE
+    [3] MOVE
+          from: RETURN-CODE
+          to: WS-CODE
+    [4] IF
+          condition: RETURN-CODE = 7
+          then:
+            [0] DISPLAY
+                  WS-CODE
+    [5] GOBACK
+
+SYMBOL TABLE:
+  LNK-NUM OF LNK-REC: DataItem (Numeric, level 5)
+  LNK-REC: DataItem (Alphanumeric, level 1)
+  LNK-STR OF LNK-REC: DataItem (Alphanumeric, level 5)
+  WS-CODE: DataItem (Numeric, level 1)
+
+STORAGE LAYOUT:
+WORKING-STORAGE (4 bytes)
+  WS-CODE @0 size=4
+LINKAGE SECTION
+  LNK-REC @0 size=8
+    LNK-NUM @0 size=3
+    LNK-STR @3 size=5
+
+DIAGNOSTICS:

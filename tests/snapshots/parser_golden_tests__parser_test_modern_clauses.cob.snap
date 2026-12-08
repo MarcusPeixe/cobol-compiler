@@ -1,0 +1,50 @@
+---
+source: tests/parser_golden_tests.rs
+expression: actual
+---
+Program
+  IdentificationDivision
+    program_id: MODERN-CLAUSES
+  EnvironmentDivision
+    ConfigurationSection
+      SPECIAL-NAMES: IDENTIFIER DECIMAL-POINT IDENTIFIER IS IDENTIFIER COMMA
+    InputOutputSection
+      FileControl: LINE-FILE
+        assign: "LINES.DAT"
+        organization: LINE SEQUENTIAL
+  DataDivision
+    FileSection
+      FileDescription: LINE-FILE
+        DataItem (level 1): LINE-REC
+          PIC: X(20)
+    WorkingStorageSection
+      DataItem (level 1): WS-X
+        PIC: 9(2)
+        VALUE: 5
+      DataItem (level 1): WS-Y
+        PIC: 9(2)
+        VALUE: 10
+  ProcedureDivision
+    [0] DISPLAY
+          "A *> B"
+    [1] IF
+          condition: WS-X = 5 AND WS-Y != 5
+          then:
+            [0] PERFORM
+                  SEC-ONE
+    [2] IF
+          condition: WS-Y >= 10 AND WS-X < 9
+          then:
+            [0] IF
+                  condition: WS-X != 0
+                  then:
+                    [0] DISPLAY
+                          "OK"
+    [3] STOP RUN
+    ProcedureSection: SEC-ONE
+      [0] DISPLAY
+            "IN-SEC"
+      Paragraph: SEC-ONE-EXIT
+        [0] EXIT
+
+DIAGNOSTICS:

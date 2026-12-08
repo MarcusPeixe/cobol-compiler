@@ -1,0 +1,525 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[94];
+static unsigned char cob_file_buffer_0[64];
+static unsigned char cob_file_buffer_1[10];
+static const CobKey cob_keys_0[] = {
+    {0, 10, 10, 0, 1, 0},
+    {10, 10, 0, 0, 0, 0},
+};
+static CobFile cob_file_0;
+static CobFile cob_file_1;
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    memset(cob_file_buffer_0, ' ', sizeof(cob_file_buffer_0));
+    memset(cob_file_buffer_1, ' ', sizeof(cob_file_buffer_1));
+    cob_move_text(cob_field(cob_ws + (0), 7, 0, 0, 0, 0, ""), cob_text("PROG10-", 7));
+    (void)cob_store(cob_field(cob_ws + (7), 3, 3, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (7), 3, 3, 0, 1, 0, ""), cob_num_parse("1", 1), 0);
+    cob_move_text(cob_field(cob_ws + (10), 4, 0, 0, 0, 0, ""), cob_text(".DAT", 4));
+    (void)cob_store(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (18), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (38), 12, 12, 2, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (50), 12, 12, 2, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (82), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_0 + (0), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_0 + (20), 12, 12, 2, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_0 + (32), 12, 12, 2, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_1 + (0), 10, 10, 0, 1, 0, ""), cob_num_integer(0), 0);
+    cob_file_0.record = cob_file_buffer_0;
+    cob_file_0.record_size = 64;
+    cob_file_0.indexed = 1;
+    cob_file_0.keys = cob_keys_0;
+    cob_file_0.key_count = 2;
+    cob_file_0.status = cob_field(cob_ws + (14), 2, 2, 0, 1, 0, "");
+    cob_file_0.has_status = 1;
+    cob_file_1.record = cob_file_buffer_1;
+    cob_file_1.record_size = 10;
+    cob_file_1.indexed = 0;
+    cob_file_1.status = cob_field(cob_ws + (16), 2, 2, 0, 1, 0, "");
+    cob_file_1.has_status = 1;
+}
+
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
+static int cob_unit_1(void);
+static int cob_unit_2(void);
+static int cob_unit_3(void);
+static int cob_unit_4(void);
+static int cob_unit_5(void);
+
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 6) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            case 1: next = cob_unit_1(); break;
+            case 2: next = cob_unit_2(); break;
+            case 3: next = cob_unit_3(); break;
+            case 4: next = cob_unit_4(); break;
+            case 5: next = cob_unit_5(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
+    cob_display("PERFORM 00000-OPEN-FILE-PRODUTOS-KEY", 36);
+    cob_display("\n", 1);
+    cob_run(1, 1);
+    if ((cob_num_compare(cob_load(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+        cob_display("PERFORM 00000-OPEN-FILE-PRODUTOS", 32);
+        cob_display("\n", 1);
+        cob_run(2, 2);
+    }
+    while (!((cob_num_compare(cob_load(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, "")), cob_num_parse("1", 1)) == 0))) {
+        cob_run(3, 3);
+    }
+    {
+        int cob_status_0 = cob_file_close(&cob_file_1);
+        cob_file_check(&cob_file_1, cob_status_0, 0);
+    }
+    {
+        int cob_status_1 = cob_file_open(&cob_file_1, cob_text("PROG10-001.KEY", 14), COB_FILE_OUTPUT);
+        cob_file_check(&cob_file_1, cob_status_1, 0);
+    }
+    {
+        CobNum cob_move_2 = cob_load(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_file_buffer_1 + (0), 10, 10, 0, 1, 0, ""), cob_move_2, 0);
+    }
+    {
+        int cob_status_3 = cob_file_write(&cob_file_1);
+        cob_file_check(&cob_file_1, cob_status_3, (0 && cob_status_3 == 10) || (0 && (cob_status_3 == 21 || cob_status_3 == 22 || cob_status_3 == 23)));
+    }
+    {
+        int cob_status_4 = cob_file_close(&cob_file_1);
+        cob_file_check(&cob_file_1, cob_status_4, 0);
+    }
+    {
+        int cob_status_5 = cob_file_close(&cob_file_0);
+        cob_file_check(&cob_file_0, cob_status_5, 0);
+    }
+    cob_display("BYE", 3);
+    cob_display("\n", 1);
+    exit(EXIT_SUCCESS);
+    return -1;
+}
+
+static int cob_unit_1(void) {
+    {
+        CobNum cob_move_6 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, ""), cob_move_6, 0);
+    }
+    {
+        int cob_status_7 = cob_file_open(&cob_file_1, cob_text("PROG10-001.KEY", 14), COB_FILE_INPUT);
+        cob_file_check(&cob_file_1, cob_status_7, 0);
+    }
+    if ((cob_num_compare(cob_load(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+        cob_display("-- PROG10-001.KEY FOUND", 23);
+        cob_display("\n", 1);
+        {
+            int cob_status_8 = cob_file_read(&cob_file_1, -1);
+            if (cob_status_8 == 0) {
+                {
+                    CobNum cob_move_9 = cob_load(cob_field(cob_file_buffer_1 + (0), 10, 10, 0, 1, 0, ""));
+                    (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_move_9, 0);
+                }
+            }
+            cob_file_check(&cob_file_1, cob_status_8, (0 && cob_status_8 == 10) || (0 && (cob_status_8 == 21 || cob_status_8 == 22 || cob_status_8 == 23)));
+        }
+    } else {
+        if ((cob_num_compare(cob_load(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, "")), cob_num_parse("35", 2)) == 0)) {
+            cob_display("-- PROG10-001.KEY NOT FOUND - CREATING NEW", 42);
+            cob_display("\n", 1);
+            {
+                int cob_status_10 = cob_file_open(&cob_file_1, cob_text("PROG10-001.KEY", 14), COB_FILE_OUTPUT);
+                cob_file_check(&cob_file_1, cob_status_10, 0);
+            }
+            if ((cob_num_compare(cob_load(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+                {
+                    CobNum cob_move_11 = cob_num_parse("0", 1);
+                    (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_move_11, 0);
+                }
+            } else {
+                cob_display("-- ERRO AO CRIAR ARQUIVO DE CHAVES -->", 38);
+                cob_display_field(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, ""));
+                cob_display("\n", 1);
+                {
+                    CobNum cob_move_12 = cob_num_parse("1", 1);
+                    (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_12, 0);
+                }
+            }
+        } else {
+            cob_display("-- ERRO AO ABRIR ARQUIVO DE CHAVES -->", 38);
+            cob_display_field(cob_field(cob_ws + (16), 2, 2, 0, 1, 0, ""));
+            cob_display("\n", 1);
+            {
+                CobNum cob_move_13 = cob_num_parse("1", 1);
+                (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_13, 0);
+            }
+        }
+    }
+    return -1;
+}
+
+static int cob_unit_2(void) {
+    {
+        CobNum cob_move_14 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, ""), cob_move_14, 0);
+    }
+    {
+        int cob_status_15 = cob_file_open(&cob_file_0, cob_field_text(cob_field(cob_ws + (0), 14, 0, 0, 0, 0, "")), COB_FILE_IO);
+        cob_file_check(&cob_file_0, cob_status_15, 0);
+    }
+    if ((cob_num_compare(cob_load(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, "")), cob_num_parse("35", 2)) == 0)) {
+        cob_display("-- PROG10-001.DAT NOT FOUND - CREATING NEW", 42);
+        cob_display("\n", 1);
+        {
+            int cob_status_16 = cob_file_open(&cob_file_0, cob_field_text(cob_field(cob_ws + (0), 14, 0, 0, 0, 0, "")), COB_FILE_OUTPUT);
+            cob_file_check(&cob_file_0, cob_status_16, 0);
+        }
+        if ((cob_num_compare(cob_load(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+            {
+                int cob_status_17 = cob_file_close(&cob_file_0);
+                cob_file_check(&cob_file_0, cob_status_17, 0);
+            }
+            {
+                int cob_status_18 = cob_file_open(&cob_file_0, cob_field_text(cob_field(cob_ws + (0), 14, 0, 0, 0, 0, "")), COB_FILE_IO);
+                cob_file_check(&cob_file_0, cob_status_18, 0);
+            }
+            if ((cob_num_compare(cob_load(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+                {
+                    CobNum cob_move_19 = cob_num_parse("0", 1);
+                    (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_move_19, 0);
+                }
+            } else {
+                cob_display("-- ERRO AO REABRIR ARQUIVO DE DADOS -->", 39);
+                cob_display_field(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, ""));
+                cob_display("\n", 1);
+                {
+                    CobNum cob_move_20 = cob_num_parse("1", 1);
+                    (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_20, 0);
+                }
+            }
+        } else {
+            cob_display("-- ERRO AO CRIAR ARQUIVO DE DADOS -->", 37);
+            cob_display_field(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, ""));
+            cob_display("\n", 1);
+            {
+                CobNum cob_move_21 = cob_num_parse("1", 1);
+                (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_21, 0);
+            }
+        }
+    } else {
+        if ((cob_num_compare(cob_load(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+            cob_display("-- PROG10-001.DAT FOUND", 23);
+            cob_display("\n", 1);
+            if ((cob_num_compare(cob_load(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, "")), cob_num_parse("0", 1)) == 0)) {
+                {
+                    CobNum cob_move_22 = cob_num_parse("0", 1);
+                    (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_move_22, 0);
+                }
+            } else {
+                {
+                    CobNum cob_move_23 = cob_load(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""));
+                    (void)cob_store(cob_field(cob_file_buffer_0 + (0), 10, 10, 0, 1, 0, ""), cob_move_23, 0);
+                }
+                {
+                    int cob_status_24 = cob_file_start(&cob_file_0, 0);
+                    if (cob_status_24 == 21 || cob_status_24 == 22 || cob_status_24 == 23) {
+                        cob_display("ERRO AO REGISTRO", 16);
+                        cob_display("\n", 1);
+                    }
+                    cob_file_check(&cob_file_0, cob_status_24, (0 && cob_status_24 == 10) || (1 && (cob_status_24 == 21 || cob_status_24 == 22 || cob_status_24 == 23)));
+                }
+            }
+        } else {
+            cob_display("-- ERRO AO ABRIR ARQUIVO DE PRODUTOS", 36);
+            cob_display_field(cob_field(cob_ws + (14), 2, 2, 0, 1, 0, ""));
+            cob_display("\n", 1);
+            {
+                CobNum cob_move_25 = cob_num_parse("1", 1);
+                (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_25, 0);
+            }
+        }
+    }
+    return -1;
+}
+
+static int cob_unit_3(void) {
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====00001-MENU-OPCOES====", 25);
+    cob_display("\n", 1);
+    cob_display("OPCOES:", 7);
+    cob_display("\n", 1);
+    cob_display("1) ADICIONA PRODUTO", 19);
+    cob_display("\n", 1);
+    cob_display("2) REMOVE PRODUTO - NOT IMPLEMENTED", 35);
+    cob_display("\n", 1);
+    cob_display("3) ATUALIZA PRODUTO - NOT IMPLEMENTED", 37);
+    cob_display("\n", 1);
+    cob_display("4) CONSULTA PRODUTO", 19);
+    cob_display("\n", 1);
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("5) SAIR DO PROGRAMA", 19);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (82), 1, 1, 0, 1, 0, ""));
+    {
+        CobNum cob_subject_26 = cob_load(cob_field(cob_ws + (82), 1, 1, 0, 1, 0, ""));
+        (void)cob_subject_26;
+        if ((cob_num_compare(cob_subject_26, cob_num_parse("1", 1)) == 0)) {
+            cob_run(4, 4);
+        }
+        else if ((cob_num_compare(cob_subject_26, cob_num_parse("2", 1)) == 0)) {
+            cob_display("DELETE", 6);
+            cob_display("\n", 1);
+        }
+        else if ((cob_num_compare(cob_subject_26, cob_num_parse("3", 1)) == 0)) {
+            cob_display("UPDATE", 6);
+            cob_display("\n", 1);
+        }
+        else if ((cob_num_compare(cob_subject_26, cob_num_parse("4", 1)) == 0)) {
+            cob_run(5, 5);
+        }
+        else if ((cob_num_compare(cob_subject_26, cob_num_parse("5", 1)) == 0)) {
+            {
+                CobNum cob_move_27 = cob_num_parse("1", 1);
+                (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_27, 0);
+            }
+        }
+        else {
+            cob_display("OPCAO INVALIDA.", 15);
+            cob_display("\n", 1);
+        }
+    }
+    return -1;
+}
+
+static int cob_unit_4(void) {
+    cob_display("CRIA UM NOVO PRODUTO", 20);
+    cob_display("\n", 1);
+    cob_display("NOME: ", 6);
+    cob_accept(cob_field(cob_ws + (28), 10, 0, 0, 0, 0, ""));
+    cob_display("VALOR: ", 7);
+    cob_accept(cob_field(cob_ws + (38), 12, 12, 2, 1, 0, ""));
+    cob_display("QUANTIDADE: ", 12);
+    cob_accept(cob_field(cob_ws + (50), 12, 12, 2, 1, 0, ""));
+    cob_display("DESCRICAO: ", 11);
+    cob_accept(cob_field(cob_ws + (62), 20, 0, 0, 0, 0, ""));
+    {
+        CobNum cob_value_28 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, "")), cob_value_28), 0);
+    }
+    {
+        CobNum cob_move_29 = cob_load(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_ws + (18), 10, 10, 0, 1, 0, ""), cob_move_29, 0);
+    }
+    cob_display("--------------", 14);
+    cob_display("\n", 1);
+    cob_display_field(cob_field(cob_ws + (18), 64, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    cob_display("--------------", 14);
+    cob_display("\n", 1);
+    {
+        CobText cob_text_30 = cob_field_text(cob_field(cob_ws + (18), 64, 0, 0, 0, 0, ""));
+        unsigned char *cob_copy_30 = cob_copy_text(cob_text_30);
+        cob_text_30 = cob_text(cob_copy_30, cob_text_30.length);
+        cob_move_text(cob_field(cob_file_buffer_0 + (0), 64, 0, 0, 0, 0, ""), cob_text_30);
+        free(cob_copy_30);
+    }
+    {
+        int cob_status_31 = cob_file_write(&cob_file_0);
+        if (cob_status_31 == 0) {
+            cob_display("PRODUTO ARMAZENADO", 18);
+            cob_display("\n", 1);
+        }
+        if (cob_status_31 == 21 || cob_status_31 == 22 || cob_status_31 == 23) {
+            cob_display("CODIGO DE PRODUTO JAH EXISTE", 28);
+            cob_display_field(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""));
+            cob_display("\n", 1);
+            {
+                CobNum cob_move_32 = cob_num_parse("1", 1);
+                (void)cob_store(cob_field(cob_ws + (93), 1, 1, 0, 1, 0, ""), cob_move_32, 0);
+            }
+        }
+        cob_file_check(&cob_file_0, cob_status_31, (0 && cob_status_31 == 10) || (1 && (cob_status_31 == 21 || cob_status_31 == 22 || cob_status_31 == 23)));
+    }
+    return -1;
+}
+
+static int cob_unit_5(void) {
+    cob_display("CONSULTA PRODUTO", 16);
+    cob_display("\n", 1);
+    cob_display("WS-ULTIMO-PID --> ", 18);
+    cob_display_field(cob_field(cob_ws + (83), 10, 10, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("PID: ", 5);
+    cob_display("\n", 1);
+    cob_accept(cob_field(cob_ws + (18), 10, 10, 0, 1, 0, ""));
+    {
+        CobNum cob_move_33 = cob_load(cob_field(cob_ws + (18), 10, 10, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_file_buffer_0 + (0), 10, 10, 0, 1, 0, ""), cob_move_33, 0);
+    }
+    {
+        int cob_status_34 = cob_file_read(&cob_file_0, 0);
+        if (cob_status_34 == 0) {
+            {
+                CobText cob_text_35 = cob_field_text(cob_field(cob_file_buffer_0 + (0), 64, 0, 0, 0, 0, ""));
+                unsigned char *cob_copy_35 = cob_copy_text(cob_text_35);
+                cob_text_35 = cob_text(cob_copy_35, cob_text_35.length);
+                cob_move_text(cob_field(cob_ws + (18), 64, 0, 0, 0, 0, ""), cob_text_35);
+                free(cob_copy_35);
+            }
+            cob_display(" ", 1);
+            cob_display("\n", 1);
+            cob_display("NOME: ", 6);
+            cob_display_field(cob_field(cob_ws + (28), 10, 0, 0, 0, 0, ""));
+            cob_display("\n", 1);
+            cob_display("VALOR: ", 7);
+            cob_display_field(cob_field(cob_ws + (38), 12, 12, 2, 1, 0, ""));
+            cob_display("\n", 1);
+            cob_display("QUANTIDADE: ", 12);
+            cob_display_field(cob_field(cob_ws + (50), 12, 12, 2, 1, 0, ""));
+            cob_display("\n", 1);
+            cob_display("DESCRICAO: ", 11);
+            cob_display_field(cob_field(cob_ws + (62), 20, 0, 0, 0, 0, ""));
+            cob_display("\n", 1);
+        }
+        if (cob_status_34 == 21 || cob_status_34 == 22 || cob_status_34 == 23) {
+            cob_display("ERRO AO LOCALIZAR REGISTRO", 26);
+            cob_display("\n", 1);
+        }
+        cob_file_check(&cob_file_0, cob_status_34, (0 && cob_status_34 == 10) || (1 && (cob_status_34 == 21 || cob_status_34 == 22 || cob_status_34 == 23)));
+    }
+    return -1;
+}
+
+int main(void) {
+    cob_initialize();
+    cob_run(0, -1);
+    return EXIT_SUCCESS;
+}
+
+FIRST RUN:
+PERFORM 00000-OPEN-FILE-PRODUTOS-KEY
+-- PROG10-001.KEY NOT FOUND - CREATING NEW
+PERFORM 00000-OPEN-FILE-PRODUTOS
+-- PROG10-001.DAT NOT FOUND - CREATING NEW
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+CRIA UM NOVO PRODUTO
+NOME: VALOR: QUANTIDADE: DESCRICAO: --------------
+0000000001APPLE     000000001250000000000300FRESH               
+--------------
+PRODUTO ARMAZENADO
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+CONSULTA PRODUTO
+WS-ULTIMO-PID --> 0000000001
+PID: 
+ 
+NOME: APPLE     
+VALOR: 000000001250
+QUANTIDADE: 000000000300
+DESCRICAO: FRESH               
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+BYE
+
+
+SECOND RUN:
+PERFORM 00000-OPEN-FILE-PRODUTOS-KEY
+-- PROG10-001.KEY FOUND
+PERFORM 00000-OPEN-FILE-PRODUTOS
+-- PROG10-001.DAT FOUND
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+CONSULTA PRODUTO
+WS-ULTIMO-PID --> 0000000001
+PID: 
+ 
+NOME: APPLE     
+VALOR: 000000001250
+QUANTIDADE: 000000000300
+DESCRICAO: FRESH               
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+CRIA UM NOVO PRODUTO
+NOME: VALOR: QUANTIDADE: DESCRICAO: --------------
+0000000002PEAR      000000000275000000000500SWEET               
+--------------
+PRODUTO ARMAZENADO
+ 
+====00001-MENU-OPCOES====
+OPCOES:
+1) ADICIONA PRODUTO
+2) REMOVE PRODUTO - NOT IMPLEMENTED
+3) ATUALIZA PRODUTO - NOT IMPLEMENTED
+4) CONSULTA PRODUTO
+ 
+5) SAIR DO PROGRAMA
+BYE
+
+
+PROG10-001.DAT:
+0000000001APPLE     000000001250000000000300FRESH               0000000002PEAR      000000000275000000000500SWEET               
+
+PROG10-001.KEY:
+0000000002

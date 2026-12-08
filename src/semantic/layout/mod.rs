@@ -134,6 +134,7 @@ pub enum ItemValue {
     Numeric(String),
     String(String),
     Figurative(String),
+    All(String),
 }
 
 impl ItemLayout {
@@ -163,6 +164,7 @@ pub struct StorageLayout {
     pub working_storage: Vec<ItemLayout>,
     pub working_storage_size: usize,
     pub files: Vec<FileLayout>,
+    pub linkage: Vec<ItemLayout>,
 }
 
 impl StorageLayout {
@@ -186,16 +188,27 @@ impl StorageLayout {
         let qualifiers: Vec<&str> = words
             .filter(|word| !word.eq_ignore_ascii_case("OF") && !word.eq_ignore_ascii_case("IN"))
             .collect();
-        let areas = std::iter::once((None, self.working_storage.as_slice())).chain(
-            self.files
-                .iter()
-                .map(|file| (Some(file.name.as_str()), file.records.as_slice())),
-        );
-        for (file, roots) in areas {
+        let areas = std::iter::once((None, None, self.working_storage.as_slice()))
+            .chain(
+                self.files
+                    .iter()
+                    .map(|file| (Some(file.name.as_str()), None, file.records.as_slice())),
+            )
+            .chain(
+                self.linkage
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| (None, Some(index), std::slice::from_ref(item))),
+            );
+        for (file, linkage, roots) in areas {
             for root in roots {
                 let mut chain = Vec::new();
                 if let Some(path) = find_path(root, target, &qualifiers, &mut chain) {
-                    return Some(Resolved { file, path });
+                    return Some(Resolved {
+                        file,
+                        linkage,
+                        path,
+                    });
                 }
             }
         }
@@ -207,6 +220,8 @@ impl StorageLayout {
 #[derive(Debug, Clone)]
 pub struct Resolved<'a> {
     pub file: Option<&'a str>,
+    /// Index in [`StorageLayout::linkage`] when the item lives in `LINKAGE SECTION`.
+    pub linkage: Option<usize>,
     /// Ancestors from the 01-level item down to the item itself.
     pub path: Vec<&'a ItemLayout>,
 }
@@ -283,6 +298,13 @@ pub fn compute_layout(data_division: Option<&DataDivision>) -> StorageLayout {
         layout.working_storage = items;
         layout.working_storage_size = size;
     }
+    if let Some(section) = &data_division.linkage_section {
+        layout.linkage = section
+            .data_items
+            .iter()
+            .map(|item| layout_item(item, 0))
+            .collect();
+    }
     layout
 }
 
@@ -334,6 +356,7 @@ fn layout_item(item: &DataItem, offset: usize) -> ItemLayout {
             Literal::FigurativeConstant(word, _) => {
                 ItemValue::Figurative(word.to_ascii_uppercase())
             }
+            Literal::All(text, _) => ItemValue::All(text.clone()),
         }),
         children,
     }
@@ -356,6 +379,12 @@ pub fn format_layout(layout: &StorageLayout) -> String {
         ));
         for record in &file.records {
             format_item(&mut output, record, 1);
+        }
+    }
+    if !layout.linkage.is_empty() {
+        output.push_str("LINKAGE SECTION\n");
+        for item in &layout.linkage {
+            format_item(&mut output, item, 1);
         }
     }
     output

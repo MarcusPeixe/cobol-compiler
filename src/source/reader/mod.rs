@@ -66,38 +66,51 @@ pub fn read_fixed_format(
             }
         };
 
-        if !continuation && let Some(first) = area.iter().position(|(_, c)| !c.is_whitespace()) {
-            let column = area[first].0 + 1;
-            let text: String = area[first..].iter().map(|(_, c)| *c).collect();
-            let placement = area_placement(&text);
-            let misplaced = match placement {
-                Placement::AreaA => !(8..=11).contains(&column),
-                Placement::AreaB => column < 12,
-                Placement::Either => false,
+        let code_area = if !continuation {
+            let trimmed = match inline_comment_start(area, None) {
+                Some(idx) => &area[..idx],
+                None => area,
             };
-            if misplaced {
-                let expected = if placement == Placement::AreaA {
-                    "Area A (columns 8-11)"
-                } else {
-                    "Area B (columns 12-72)"
-                };
-                let at = base + area[first].0;
-                diagnostics.push(
-                    Diagnostic::new(
-                        Severity::Warning,
-                        "cobol::source::area_misplacement",
-                        format!("source line starts at column {column}; expected {expected}"),
-                    )
-                    .with_span(Span::new(
-                        file,
-                        at,
-                        at + area[first].1.len_utf8(),
-                    )),
-                );
+            if trimmed.iter().all(|(_, c)| c.is_whitespace()) {
+                open_quote = None;
+                continue;
             }
-        }
+            if let Some(first) = trimmed.iter().position(|(_, c)| !c.is_whitespace()) {
+                let column = trimmed[first].0 + 1;
+                let text: String = trimmed[first..].iter().map(|(_, c)| *c).collect();
+                let placement = area_placement(&text);
+                let misplaced = match placement {
+                    Placement::AreaA => !(8..=11).contains(&column),
+                    Placement::AreaB => column < 12,
+                    Placement::Either => false,
+                };
+                if misplaced {
+                    let expected = if placement == Placement::AreaA {
+                        "Area A (columns 8-11)"
+                    } else {
+                        "Area B (columns 12-72)"
+                    };
+                    let at = base + trimmed[first].0;
+                    diagnostics.push(
+                        Diagnostic::new(
+                            Severity::Warning,
+                            "cobol::source::area_misplacement",
+                            format!("source line starts at column {column}; expected {expected}"),
+                        )
+                        .with_span(Span::new(
+                            file,
+                            at,
+                            at + trimmed[first].1.len_utf8(),
+                        )),
+                    );
+                }
+            }
+            trimmed
+        } else {
+            area
+        };
 
-        let mut content = area;
+        let mut content = code_area;
         if continuation {
             match (
                 open_quote,
@@ -136,6 +149,9 @@ pub fn read_fixed_format(
                     }
                     content = &area[found.unwrap_or(area.len())..];
                 }
+            }
+            if let Some(idx) = inline_comment_start(content, open_quote) {
+                content = &content[..idx];
             }
         } else {
             open_quote = None;
@@ -180,6 +196,7 @@ fn area_placement(text: &str) -> Placement {
         "PROGRAM-ID.",
         "SOURCE-COMPUTER.",
         "OBJECT-COMPUTER.",
+        "SPECIAL-NAMES.",
         "AUTHOR.",
         "INSTALLATION.",
         "DATE-WRITTEN.",
@@ -215,6 +232,20 @@ fn area_placement(text: &str) -> Placement {
     } else {
         Placement::AreaB
     }
+}
+
+fn inline_comment_start(slice: &[(usize, char)], mut quote: Option<char>) -> Option<usize> {
+    for (idx, &(_, ch)) in slice.iter().enumerate() {
+        match quote {
+            None if ch == '\'' || ch == '"' => quote = Some(ch),
+            None if ch == '*' && slice.get(idx + 1).is_some_and(|&(_, next)| next == '>') => {
+                return Some(idx);
+            }
+            Some(q) if ch == q => quote = None,
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]

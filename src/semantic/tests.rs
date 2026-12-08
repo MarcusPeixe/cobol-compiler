@@ -34,9 +34,12 @@ fn program(items: Vec<DataItem>, statements: Vec<Statement>) -> Program {
                 span: span(),
                 data_items: items,
             }),
+            linkage_section: None,
         }),
         procedure_division: Some(ProcedureDivision {
             span: span(),
+            using: Vec::new(),
+            statements: Vec::new(),
             paragraphs: vec![Paragraph {
                 span: span(),
                 name: "MAIN".to_string(),
@@ -53,8 +56,10 @@ fn data_item(name: &str, picture: &str) -> DataItem {
         level: 1,
         name: name.to_string(),
         picture: Some(picture.to_string()),
+        usage: None,
         value: None,
         occurs: None,
+        occurs_keys: Vec::new(),
         indexed_by: Vec::new(),
         redefines: None,
         condition_names: Vec::new(),
@@ -141,6 +146,7 @@ fn reports_incompatible_move_types() {
         vec![data_item("TEXT-VALUE", "A(10)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("TEXT-VALUE".to_string(), span()),
             targets: vec![Expression::Identifier("COUNT".to_string(), span())],
         })],
@@ -157,6 +163,7 @@ fn accepts_numeric_move_to_alphanumeric() {
         vec![data_item("COUNT", "9(5)"), data_item("TEXT-VALUE", "X(10)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("COUNT".to_string(), span()),
             targets: vec![Expression::Identifier("TEXT-VALUE".to_string(), span())],
         })],
@@ -181,6 +188,7 @@ fn requires_numeric_arithmetic_operands() {
         vec![data_item("TEXT-VALUE", "A(10)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::BinaryOp {
                 left: Box::new(Expression::Identifier("TEXT-VALUE".to_string(), span())),
                 op: BinaryOperator::Add,
@@ -205,6 +213,7 @@ fn accepts_numeric_arithmetic_operands() {
         vec![data_item("LEFT-VALUE", "9(5)"), data_item("COUNT", "9(5)")],
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::BinaryOp {
                 left: Box::new(Expression::Identifier("LEFT-VALUE".to_string(), span())),
                 op: BinaryOperator::Add,
@@ -474,6 +483,7 @@ fn reports_undefined_move_source_and_target() {
         Vec::new(),
         vec![Statement::Move(MoveStatement {
             span: span(),
+            corresponding: false,
             source: Expression::Identifier("MISSING-SOURCE".to_string(), span()),
             targets: vec![Expression::Identifier("MISSING-TARGET".to_string(), span())],
         })],
@@ -486,5 +496,267 @@ fn reports_undefined_move_source_and_target() {
             .filter(|diagnostic| diagnostic.code == "cobol::semantic::undefined_identifier")
             .count(),
         2
+    );
+}
+
+#[test]
+fn allows_multiple_filler_items() {
+    let mut rec = data_item("REC", "");
+    rec.picture = None;
+    let mut f1 = data_item("FILLER", "X(2)");
+    f1.level = 5;
+    let mut f2 = data_item("FILLER", "9(2)");
+    f2.level = 5;
+    rec.children = vec![f1, f2];
+    let input = program(vec![rec], Vec::new());
+    let (analyzed, diagnostics) = analyze(&input);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+    assert_eq!(analyzed.layout.working_storage_size, 4);
+}
+
+#[test]
+fn validates_direct_procedure_and_section_statements() {
+    let mut input = program(Vec::new(), Vec::new());
+    let proc = input.procedure_division.as_mut().unwrap();
+    proc.paragraphs.clear();
+    proc.statements.push(Statement::Display(DisplayStatement {
+        span: span(),
+        items: vec![DisplayItem::Expression(Expression::Identifier(
+            "MISSING-TOP".to_string(),
+            span(),
+        ))],
+        no_advancing: false,
+    }));
+    proc.sections.push(crate::parser::ProcedureSection {
+        span: span(),
+        name: "S1".to_string(),
+        statements: vec![Statement::Display(DisplayStatement {
+            span: span(),
+            items: vec![DisplayItem::Expression(Expression::Identifier(
+                "MISSING-SEC".to_string(),
+                span(),
+            ))],
+            no_advancing: false,
+        })],
+        paragraphs: Vec::new(),
+    });
+    let (_, diagnostics) = analyze(&input);
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|d| d.code == "cobol::semantic::undefined_identifier")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn validates_set_condition_name_to_true_and_class_and_value_all() {
+    use crate::parser::{
+        ClassKind, Condition, ConditionName, ConditionValue, InitializeCategory,
+        InitializeReplacing, InitializeStatement, Literal, SetKind, SetStatement,
+    };
+
+    let mut status = data_item("WS-STATUS", "X");
+    status.value = Some(Literal::All("-".to_string(), span()));
+    status.condition_names.push(ConditionName {
+        span: span(),
+        name: "ST-OK".to_string(),
+        values: vec![ConditionValue {
+            first: Literal::String("Y".to_string(), span()),
+            through: None,
+        }],
+    });
+    let num = data_item("WS-NUM", "9(2)");
+
+    let input = program(
+        vec![status, num],
+        vec![
+            Statement::Set(SetStatement {
+                span: span(),
+                targets: vec![Expression::Identifier("ST-OK".to_string(), span())],
+                kind: SetKind::To,
+                value: Expression::FigurativeConstant("TRUE".to_string(), span()),
+            }),
+            Statement::If(IfStatement {
+                span: span(),
+                condition: Condition::Class {
+                    operand: Expression::Identifier("WS-STATUS".to_string(), span()),
+                    class: ClassKind::Numeric,
+                    negated: true,
+                    span: span(),
+                },
+                then_statements: vec![Statement::Initialize(InitializeStatement {
+                    span: span(),
+                    targets: vec![Expression::Identifier("WS-NUM".to_string(), span())],
+                    replacing: vec![InitializeReplacing {
+                        category: InitializeCategory::Numeric,
+                        value: Expression::NumericLiteral("9".to_string(), span()),
+                    }],
+                })],
+                else_statements: None,
+            }),
+        ],
+    );
+    let (_, diagnostics) = analyze(&input);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+
+    let bad = program(
+        vec![data_item("WS-PLAIN", "X")],
+        vec![Statement::Set(SetStatement {
+            span: span(),
+            targets: vec![Expression::Identifier("WS-PLAIN".to_string(), span())],
+            kind: SetKind::To,
+            value: Expression::FigurativeConstant("TRUE".to_string(), span()),
+        })],
+    );
+    let (_, bad_diags) = analyze(&bad);
+    assert_eq!(bad_diags.len(), 1);
+    assert_eq!(bad_diags[0].code, "cobol::semantic::not_a_condition_name");
+}
+
+#[test]
+fn validates_linkage_using_and_implicit_return_code() {
+    use crate::parser::{Condition, LinkageSection, MoveStatement, ProcedureDivision, Program};
+
+    let program = Program {
+        identification_division: crate::parser::IdentificationDivision {
+            span: span(),
+            program_id: "SUBTEST".to_string(),
+            author: None,
+            installation: None,
+            date_written: None,
+            date_compiled: None,
+            security: None,
+            remarks: None,
+        },
+        environment_division: None,
+        data_division: Some(crate::parser::DataDivision {
+            span: span(),
+            file_section: None,
+            working_storage_section: Some(crate::parser::WorkingStorageSection {
+                span: span(),
+                data_items: vec![data_item("WS-OUT", "9(4)")],
+            }),
+            linkage_section: Some(LinkageSection {
+                span: span(),
+                data_items: vec![data_item("LNK-ARG", "9(4)")],
+            }),
+        }),
+        procedure_division: Some(ProcedureDivision {
+            span: span(),
+            using: vec!["LNK-ARG".to_string()],
+            statements: vec![
+                Statement::Move(MoveStatement {
+                    span: span(),
+                    corresponding: false,
+                    source: Expression::NumericLiteral("5".to_string(), span()),
+                    targets: vec![Expression::Identifier("RETURN-CODE".to_string(), span())],
+                }),
+                Statement::Move(MoveStatement {
+                    span: span(),
+                    corresponding: false,
+                    source: Expression::Identifier("RETURN-CODE".to_string(), span()),
+                    targets: vec![Expression::Identifier("WS-OUT".to_string(), span())],
+                }),
+                Statement::If(IfStatement {
+                    span: span(),
+                    condition: Condition::Relation {
+                        left: Expression::Identifier("RETURN-CODE".to_string(), span()),
+                        op: BinaryOperator::Equal,
+                        right: Expression::NumericLiteral("5".to_string(), span()),
+                        span: span(),
+                    },
+                    then_statements: vec![Statement::Goback(span())],
+                    else_statements: Some(vec![Statement::ExitProgram(span())]),
+                }),
+            ],
+            paragraphs: Vec::new(),
+            sections: Vec::new(),
+        }),
+    };
+
+    let (analyzed, diagnostics) = analyze(&program);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+    assert_eq!(analyzed.layout.linkage.len(), 1);
+    assert!(
+        analyzed
+            .layout
+            .resolve("LNK-ARG")
+            .is_some_and(|r| r.linkage == Some(0))
+    );
+    assert!(
+        analyzed
+            .symbol_table
+            .lookup_all("RETURN-CODE", crate::semantic::Scope::Global)
+            .is_empty(),
+        "RETURN-CODE must remain implicit and not enter the symbol table"
+    );
+}
+
+#[test]
+fn allows_numeric_refmod_and_wave4_intrinsics() {
+    use crate::parser::{ComputeStatement, MoveStatement};
+
+    let program = program(
+        vec![
+            data_item("WS-DATE", "9(8)"),
+            data_item("WS-MM", "X(2)"),
+            data_item("WS-CH", "X(1)"),
+            data_item("WS-N", "9(6)"),
+        ],
+        vec![
+            Statement::Move(MoveStatement {
+                span: span(),
+                corresponding: false,
+                source: Expression::RefMod {
+                    name: "WS-DATE".to_string(),
+                    base: Box::new(Expression::Identifier("WS-DATE".to_string(), span())),
+                    start: Box::new(Expression::NumericLiteral("5".to_string(), span())),
+                    length: Some(Box::new(Expression::NumericLiteral(
+                        "2".to_string(),
+                        span(),
+                    ))),
+                    span: span(),
+                },
+                targets: vec![Expression::Identifier("WS-MM".to_string(), span())],
+            }),
+            Statement::Compute(ComputeStatement {
+                span: span(),
+                target: Expression::Identifier("WS-N".to_string(), span()),
+                rounded: true,
+                expression: Expression::BinaryOp {
+                    left: Box::new(Expression::FunctionCall {
+                        name: "ORD".to_string(),
+                        arguments: vec![Expression::Identifier("WS-CH".to_string(), span())],
+                        span: span(),
+                    }),
+                    op: BinaryOperator::Add,
+                    right: Box::new(Expression::FunctionCall {
+                        name: "INTEGER-OF-DATE".to_string(),
+                        arguments: vec![Expression::Identifier("WS-DATE".to_string(), span())],
+                        span: span(),
+                    }),
+                    span: span(),
+                },
+                on_size_error: Vec::new(),
+                not_on_size_error: vec![Statement::ExitParagraph(span())],
+            }),
+        ],
+    );
+
+    let (_, diagnostics) = analyze(&program);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
     );
 }

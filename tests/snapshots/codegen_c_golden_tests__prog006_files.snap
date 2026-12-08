@@ -1,0 +1,162 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[67];
+static unsigned char cob_file_buffer_0[31];
+static long long cob_index_0;
+static CobFile cob_file_0;
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    memset(cob_file_buffer_0, ' ', sizeof(cob_file_buffer_0));
+    cob_index_0 = 0;
+    for (size_t cob_init_3_0 = 0; cob_init_3_0 < 3; ++cob_init_3_0) {
+        (void)cob_store(cob_field(cob_ws + (5 + cob_init_3_0 * 16), 7, 7, 2, 1, 0, ""), cob_num_integer(0), 0);
+    }
+    for (size_t cob_init_4_0 = 0; cob_init_4_0 < 3; ++cob_init_4_0) {
+        for (size_t cob_init_4_1 = 0; cob_init_4_1 < 2; ++cob_init_4_1) {
+            cob_fill(cob_field(cob_ws + (12 + cob_init_4_0 * 16 + cob_init_4_1 * 2), 2, 0, 0, 0, 0, ""), ' ');
+        }
+    }
+    (void)cob_store(cob_field(cob_ws + (63), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (65), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_0 + (0), 5, 5, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_file_buffer_0 + (15), 12, 12, 2, 1, 0, ""), cob_num_integer(0), 0);
+    cob_file_0.record = cob_file_buffer_0;
+    cob_file_0.record_size = 31;
+    cob_file_0.indexed = 0;
+}
+
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
+static int cob_unit_1(void);
+
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 2) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            case 1: next = cob_unit_1(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
+    {
+        CobText cob_text_0 = cob_text("JOSEA1111111A1A4MARIA2222222A2  FABIO3333333A2A3", 48);
+        unsigned char *cob_copy_0 = cob_copy_text(cob_text_0);
+        cob_text_0 = cob_text(cob_copy_0, cob_text_0.length);
+        cob_move_text(cob_field(cob_ws + (0), 48, 0, 0, 0, 0, ""), cob_text_0);
+        free(cob_copy_0);
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("====00001-DISPLAY-TRABALHADOR====", 33);
+    cob_display("\n", 1);
+    {
+        int cob_status_1 = cob_file_open(&cob_file_0, cob_text("DADOS.TXT", 9), COB_FILE_OUTPUT);
+        cob_file_check(&cob_file_0, cob_status_1, 0);
+    }
+    {
+        CobNum cob_move_2 = cob_num_parse("1", 1);
+        (void)cob_store(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, ""), cob_move_2, 0);
+    }
+    while (!((cob_num_compare(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), cob_num_parse("3", 1)) > 0))) {
+        cob_run(1, 1);
+    }
+    {
+        int cob_status_3 = cob_file_close(&cob_file_0);
+        cob_file_check(&cob_file_0, cob_status_3, 0);
+    }
+    exit(EXIT_SUCCESS);
+    return -1;
+}
+
+static int cob_unit_1(void) {
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_fill(cob_field(cob_file_buffer_0 + (0), 31, 0, 0, 0, 0, ""), 0);
+    cob_display("IDX=", 4);
+    cob_display_field(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, ""));
+    cob_display("\n", 1);
+    cob_display("TRABALHADOR(IDX)=", 17);
+    cob_display_field(cob_field(cob_ws + (0 + cob_index(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), 3) * 16), 16, 0, 0, 0, 0, ""));
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_4 = cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, ""));
+        (void)cob_store(cob_field(cob_file_buffer_0 + (0), 5, 5, 0, 1, 0, ""), cob_move_4, 0);
+    }
+    {
+        CobText cob_text_5 = cob_field_text(cob_field(cob_ws + (0 + cob_index(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), 3) * 16), 5, 0, 0, 0, 0, ""));
+        unsigned char *cob_copy_5 = cob_copy_text(cob_text_5);
+        cob_text_5 = cob_text(cob_copy_5, cob_text_5.length);
+        cob_move_text(cob_field(cob_file_buffer_0 + (5), 10, 0, 0, 0, 0, ""), cob_text_5);
+        free(cob_copy_5);
+    }
+    {
+        CobNum cob_move_6 = cob_load(cob_field(cob_ws + (5 + cob_index(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), 3) * 16), 7, 7, 2, 1, 0, ""));
+        (void)cob_store(cob_field(cob_file_buffer_0 + (15), 12, 12, 2, 1, 0, ""), cob_move_6, 0);
+    }
+    {
+        CobText cob_text_7 = cob_field_text(cob_field(cob_ws + (12 + cob_index(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), 3) * 16 + cob_index(cob_num_parse("1", 1), 2) * 2), 2, 0, 0, 0, 0, ""));
+        unsigned char *cob_copy_7 = cob_copy_text(cob_text_7);
+        cob_text_7 = cob_text(cob_copy_7, cob_text_7.length);
+        cob_move_text(cob_field(cob_file_buffer_0 + (27), 2, 0, 0, 0, 0, ""), cob_text_7);
+        free(cob_copy_7);
+    }
+    {
+        CobText cob_text_8 = cob_field_text(cob_field(cob_ws + (12 + cob_index(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), 3) * 16 + cob_index(cob_num_parse("2", 1), 2) * 2), 2, 0, 0, 0, 0, ""));
+        unsigned char *cob_copy_8 = cob_copy_text(cob_text_8);
+        cob_text_8 = cob_text(cob_copy_8, cob_text_8.length);
+        cob_move_text(cob_field(cob_file_buffer_0 + (29), 2, 0, 0, 0, 0, ""), cob_text_8);
+        free(cob_copy_8);
+    }
+    {
+        int cob_status_9 = cob_file_write(&cob_file_0);
+        cob_file_check(&cob_file_0, cob_status_9, (0 && cob_status_9 == 10) || (0 && (cob_status_9 == 21 || cob_status_9 == 22 || cob_status_9 == 23)));
+    }
+    {
+        CobNum cob_value_10 = cob_num_add(cob_num_integer(0), cob_num_parse("1", 1));
+        (void)cob_store(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, ""), cob_num_add(cob_load(cob_field(cob_ws + (66), 1, 1, 0, 1, 0, "")), cob_value_10), 0);
+    }
+    return -1;
+}
+
+int main(void) {
+    cob_initialize();
+    cob_run(0, -1);
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+ 
+====00001-DISPLAY-TRABALHADOR====
+ 
+IDX=1
+TRABALHADOR(IDX)=JOSEA1111111A1A4
+ 
+IDX=2
+TRABALHADOR(IDX)=MARIA2222222A2  
+ 
+IDX=3
+TRABALHADOR(IDX)=FABIO3333333A2A3
+
+
+DADOS.TXT:
+00001JOSEA     000001111111A1A400002MARIA     000002222222A2  00003FABIO     000003333333A2A3

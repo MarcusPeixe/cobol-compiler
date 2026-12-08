@@ -1,0 +1,163 @@
+---
+source: tests/codegen_c_golden_tests.rs
+expression: snapshot
+---
+GENERATED C:
+static unsigned char cob_ws[19];
+
+static void cob_initialize(void) {
+    memset(cob_ws, ' ', sizeof(cob_ws));
+    (void)cob_store(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (17), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+    (void)cob_store(cob_field(cob_ws + (18), 1, 1, 0, 1, 0, ""), cob_num_integer(0), 0);
+}
+
+static void cob_run(int unit, int end_unit);
+static int cob_unit_0(void);
+
+static void cob_run(int unit, int end_unit) {
+    while (unit >= 0 && unit < 1) {
+        int current = unit;
+        int next;
+        switch (current) {
+            case 0: next = cob_unit_0(); break;
+            default: cob_fail("invalid procedure unit"); return;
+        }
+        if (next == -1) {
+            if (current == end_unit) {
+                return;
+            }
+            unit = current + 1;
+        } else {
+            unit = next;
+        }
+    }
+    if (end_unit >= 0) {
+        exit(EXIT_SUCCESS);
+    }
+}
+
+static int cob_unit_0(void) {
+    {
+        CobText cob_text_0 = cob_text("HELLO WORLD 123!!", 17);
+        unsigned char *cob_copy_0 = cob_copy_text(cob_text_0);
+        cob_text_0 = cob_text(cob_copy_0, cob_text_0.length);
+        cob_move_text(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_text_0);
+        free(cob_copy_0);
+    }
+    cob_display(" ", 1);
+    cob_display("\n", 1);
+    cob_display("==== EXEMPLO 1 ====", 19);
+    cob_display("\n", 1);
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("'", 1);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_1 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), cob_move_1, 0);
+    }
+    cob_inspect_tally(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), COB_INSPECT_CHARACTERS, cob_text("", 0), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("CONT=", 5);
+    cob_display_field(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""));
+    cob_display(" - FOR CHARACTERS", 17);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_2 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), cob_move_2, 0);
+    }
+    cob_inspect_tally(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), COB_INSPECT_ALL, cob_text("L", 1), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("CONT=", 5);
+    cob_display_field(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""));
+    cob_display(" - FOR ALL 'L'", 14);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_3 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), cob_move_3, 0);
+    }
+    cob_inspect_tally(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), COB_INSPECT_CHARACTERS, cob_text("", 0), 0, cob_text("", 0), 1, cob_text(" ", 1));
+    cob_display("CONT=", 5);
+    cob_display_field(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""));
+    cob_display(" - BEFORE INITIAL ' '", 21);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_4 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), cob_move_4, 0);
+    }
+    cob_inspect_tally(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""), COB_INSPECT_CHARACTERS, cob_text("", 0), 1, cob_text(" ", 1), 0, cob_text("", 0));
+    cob_display("CONT=", 5);
+    cob_display_field(cob_field(cob_ws + (15), 2, 2, 0, 1, 0, ""));
+    cob_display(" - AFTER INITIAL ' '", 20);
+    cob_display("\n", 1);
+    {
+        CobNum cob_move_5 = cob_num_parse("0", 1);
+        (void)cob_store(cob_field(cob_ws + (17), 1, 1, 0, 1, 0, ""), cob_move_5, 0);
+    }
+    cob_inspect_tally(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_field(cob_ws + (17), 1, 1, 0, 1, 0, ""), COB_INSPECT_LEADING, cob_text("H", 1), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("YESNO=", 6);
+    cob_display_field(cob_field(cob_ws + (17), 1, 1, 0, 1, 0, ""));
+    cob_display(" - FOR LEADING 'H' 0=N / 1=Y", 28);
+    cob_display("\n", 1);
+    cob_inspect_replace(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), COB_INSPECT_FIRST, cob_text("E", 1), cob_text("A", 1), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("' - REPLACING FIRST 'E' BY 'A'", 30);
+    cob_display("\n", 1);
+    cob_inspect_replace(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), COB_INSPECT_ALL, cob_text("LLO", 3), cob_text("PPY", 3), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("' - REPLACING ALL 'LLO' BY 'PPY'", 32);
+    cob_display("\n", 1);
+    {
+        CobText cob_text_6 = cob_text(" HOLA-DAY", 9);
+        unsigned char *cob_copy_6 = cob_copy_text(cob_text_6);
+        cob_text_6 = cob_text(cob_copy_6, cob_text_6.length);
+        cob_move_text(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_text_6);
+        free(cob_copy_6);
+    }
+    cob_inspect_replace(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), COB_INSPECT_ALL, cob_text("HOLA", 4), cob_text("GOOD", 4), 1, cob_text(" ", 1), 1, cob_text("-", 1));
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("' - HOLA-DAY TO GOOD-DAY'", 25);
+    cob_display("\n", 1);
+    {
+        CobText cob_text_7 = cob_text("HELLO WORLD", 11);
+        unsigned char *cob_copy_7 = cob_copy_text(cob_text_7);
+        cob_text_7 = cob_text(cob_copy_7, cob_text_7.length);
+        cob_move_text(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_text_7);
+        free(cob_copy_7);
+    }
+    cob_inspect_convert(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), cob_text("ABCDEFGHIJKLMNOPQRSTUVWXZ", 25), cob_text("abcdefghijklmnopqrstuvwxz", 25), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("' - CONVERTING'", 15);
+    cob_display("\n", 1);
+    cob_inspect_replace(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""), COB_INSPECT_CHARACTERS, cob_text("", 0), cob_text("F", 1), 0, cob_text("", 0), 0, cob_text("", 0));
+    cob_display("SAUX='", 6);
+    cob_display_field(cob_field(cob_ws + (0), 15, 0, 0, 0, 0, ""));
+    cob_display("' - REPLACING ", 14);
+    cob_display("\n", 1);
+    exit(EXIT_SUCCESS);
+    return -1;
+}
+
+int main(void) {
+    cob_initialize();
+    cob_run(0, -1);
+    return EXIT_SUCCESS;
+}
+
+STDOUT:
+ 
+==== EXEMPLO 1 ====
+SAUX='HELLO WORLD 123'
+CONT=15 - FOR CHARACTERS
+CONT=03 - FOR ALL 'L'
+CONT=05 - BEFORE INITIAL ' '
+CONT=09 - AFTER INITIAL ' '
+YESNO=1 - FOR LEADING 'H' 0=N / 1=Y
+SAUX='HALLO WORLD 123' - REPLACING FIRST 'E' BY 'A'
+SAUX='HAPPY WORLD 123' - REPLACING ALL 'LLO' BY 'PPY'
+SAUX=' GOOD-DAY      ' - HOLA-DAY TO GOOD-DAY'
+SAUX='hello world    ' - CONVERTING'
+SAUX='FFFFFFFFFFFFFFF' - REPLACING
